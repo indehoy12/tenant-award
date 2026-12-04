@@ -5,12 +5,13 @@ import App from './App'
 import { AuthProvider } from './lib/auth'
 import { EventProvider } from './lib/event'
 import { UIProvider } from './components/ui'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './index.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <UIProvider><AuthProvider><EventProvider><App /></EventProvider></AuthProvider></UIProvider>
+      <UIProvider><AuthProvider><EventProvider><ErrorBoundary><App /></ErrorBoundary></EventProvider></AuthProvider></UIProvider>
     </BrowserRouter>
   </StrictMode>,
 )

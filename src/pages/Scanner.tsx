@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Keyboard, RefreshCw, ScanLine, Search, Usb } from 'lucide-react'
-import type { Html5Qrcode, CameraDevice } from 'html5-qrcode'   // pustaka kamera (±350 kB) dimuat saat mode kamera dibuka, bukan saat halaman dibuka
 import { callFn } from '../lib/api'
 import { useOverview, useSettings } from '../lib/data'
 import { useKeepAwake, useKeepWarm } from '../lib/hooks'
@@ -100,38 +99,74 @@ export default function Scanner() {
     focusUsb(); void runJob(job)
   }
 
-  /* ------------------------------------------------------------ kamera */
-  const [cams, setCams] = useState<CameraDevice[]>([]), [camId, setCamId] = useState(localStorage.getItem('camId') || ''), [scanning, setScanning] = useState(false), [camErr, setCamErr] = useState('')
-  const qr = useRef<Html5Qrcode | null>(null)
-  const stopCam = useCallback(async () => { const s = qr.current; qr.current = null; if (s) { try { if (s.isScanning) await s.stop(); s.clear() } catch { /* sudah berhenti */ } } setScanning(false) }, [])
+  /* ------------------------------------------------------------ kamera
+   * Pemindai sendiri: <video> dikelola React, getUserMedia langsung, decode QR lewat BarcodeDetector (bila ada) atau jsQR.
+   * Tidak lagi memakai html5-qrcode (yang memanipulasi DOM sendiri sehingga layar bisa putih / kamera hitam). */
+  interface Cam { id: string; label: string }
+  const [cams, setCams] = useState<Cam[]>([]), [camId, setCamId] = useState(localStorage.getItem('camId') || ''), [scanning, setScanning] = useState(false), [camErr, setCamErr] = useState(''), [camBusy, setCamBusy] = useState(false)
+  const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), raf = useRef(0), camGen = useRef(0)
+  const stopCam = useCallback(() => {
+    camGen.current++; cancelAnimationFrame(raf.current)
+    stream.current?.getTracks().forEach(t => t.stop()); stream.current = null
+    if (video.current) { video.current.pause(); video.current.srcObject = null }
+    setScanning(false); setCamBusy(false)
+  }, [])
   const startCam = async (id?: string) => {
-    const dev = id ?? camId
-    setCamErr(''); await stopCam()
+    stopCam(); setCamErr(''); setCamBusy(true)
+    const gen = ++camGen.current, dev = id ?? camId
+    if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) { setCamErr('Kamera hanya bisa dipakai lewat HTTPS dan browser yang mendukung kamera.'); setCamBusy(false); return }
     try {
-      const { Html5Qrcode } = await import('html5-qrcode'), s = new Html5Qrcode('qr-region', { verbose: false }); qr.current = s
-      await s.start(dev ? { deviceId: { exact: dev } } : { facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => { const m = Math.floor(Math.min(w, h) * 0.75); return { width: m, height: m } } }, txt => { void process(txt, 'camera') }, () => {})
-      setScanning(true)
+      const tries: MediaStreamConstraints[] = [
+        ...(dev ? [{ video: { deviceId: { exact: dev } } }] : []),
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+        { video: true },
+      ]
+      let ms: MediaStream | null = null, lastErr: unknown
+      for (const c of tries) { try { ms = await navigator.mediaDevices.getUserMedia(c); break } catch (e) { lastErr = e; if (/NotAllowed|Permission|Security/i.test(String((e as { name?: string }).name))) break } }
+      if (!ms) throw lastErr
+      if (gen !== camGen.current) { ms.getTracks().forEach(t => t.stop()); return }
+      stream.current = ms
+      const v = video.current; if (!v) { ms.getTracks().forEach(t => t.stop()); return }
+      v.srcObject = ms; v.setAttribute('playsinline', 'true'); v.muted = true
+      await v.play()
+      if (gen !== camGen.current) return
+      setScanning(true); setCamBusy(false)
+      // daftar kamera (label baru tersedia setelah izin diberikan)
+      navigator.mediaDevices.enumerateDevices().then(ds => { const vs = ds.filter(d => d.kind === 'videoinput').map(d => ({ id: d.deviceId, label: d.label })); if (gen === camGen.current) setCams(vs) }).catch(() => {})
+      const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (s: CanvasImageSource) => Promise<{ rawValue: string }[]> } }).BarcodeDetector
+      const det = BD ? (() => { try { return new BD({ formats: ['qr_code'] }) } catch { return null } })() : null
+      const jsQR = det ? null : (await import('jsqr')).default
+      const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true })!
+      let lastTick = 0, busyDet = false
+      const tick = (t: number) => {
+        if (gen !== camGen.current) return
+        raf.current = requestAnimationFrame(tick)
+        if (t - lastTick < 120 || busyDet || v.readyState < 2 || !v.videoWidth) return
+        lastTick = t
+        if (det) { busyDet = true; det.detect(v).then(r => { if (r[0]?.rawValue) void process(r[0].rawValue, 'camera') }).catch(() => {}).finally(() => { busyDet = false }) }
+        else if (jsQR) {
+          const sc = Math.min(1, 640 / v.videoWidth); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc)
+          cx.drawImage(v, 0, 0, cv.width, cv.height)
+          const img = cx.getImageData(0, 0, cv.width, cv.height), r = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
+          if (r?.data) void process(r.data, 'camera')
+        }
+      }
+      raf.current = requestAnimationFrame(tick)
     } catch (e) {
-      qr.current = null; const n = (e as { name?: string }).name || '', t = String(e)
-      setCamErr(/NotAllowed|Permission/i.test(n + t) ? 'Izin kamera ditolak. Klik ikon gembok di address bar, izinkan Kamera untuk situs ini, lalu coba lagi.'
-        : /NotFound|Requested device not found/i.test(n + t) ? 'Kamera tidak terdeteksi. Pastikan kamera/webcam terpasang, atau gunakan mode Scanner USB.'
-        : /NotReadable|TrackStart|in use/i.test(n + t) ? 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi tersebut lalu coba lagi.'
-        : `Kamera tidak dapat dibuka: ${t.slice(0, 120)}. Halaman harus dibuka lewat HTTPS.`)
+      if (gen !== camGen.current) return
+      stopCam(); const n = (e as { name?: string }).name || '', t = String(e)
+      setCamErr(/NotAllowed|Permission/i.test(n + t) ? 'Izin kamera ditolak. Ketuk ikon gembok/kamera di address bar, izinkan Kamera untuk situs ini, lalu tekan "Mulai scan".'
+        : /NotFound|Requested device not found|Overconstrained/i.test(n + t) ? 'Kamera tidak terdeteksi. Pastikan kamera/webcam terpasang, atau pakai alat scan barcode / input manual.'
+        : /NotReadable|TrackStart|in use/i.test(n + t) ? 'Kamera sedang dipakai aplikasi/tab lain. Tutup tab/aplikasi tersebut lalu coba lagi.'
+        : `Kamera tidak dapat dibuka: ${t.slice(0, 120)}`)
     }
   }
   useEffect(() => {
-    let cancelled = false
-    if (mode !== 'camera') { void stopCam(); return }
-    import('html5-qrcode').then(m => m.Html5Qrcode.getCameras()).then(list => {
-      setCams(list)
-      let pick = camId
-      if (list.length && !list.some(c => c.id === camId)) { const back = list.find(c => /back|rear|environment|belakang/i.test(c.label)) || list[list.length - 1]; pick = back.id; setCamId(back.id) }   // kamera belakang diprioritaskan
-      if (list.length && !cancelled) void startCam(pick)   // kamera langsung menyala saat halaman dibuka
-    }).catch(() => setCamErr('Izin kamera diperlukan untuk memindai. Klik "Mulai scan" dan izinkan akses kamera, atau pakai mode Scanner USB.'))
-    return () => { cancelled = true; void stopCam() }
+    if (mode !== 'camera') { stopCam(); return }
+    void startCam()   // kamera langsung menyala saat halaman dibuka
+    return () => stopCam()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
-  useEffect(() => () => { void stopCam() }, [stopCam])
 
   /* ------------------------------------------------------------ scanner USB (HID keyboard) */
   const usb = useRef<HTMLInputElement>(null), [usbVal, setUsbVal] = useState(''), [focused, setFocused] = useState(false), idle = useRef<number>(0)
@@ -146,6 +181,25 @@ export default function Scanner() {
     if (suffix === 'idle' && v.length >= 20) idle.current = window.setTimeout(() => fireUsb(v), 150)
   }
   const switchMode = (m: Mode) => { setMode(m); localStorage.setItem('scanMode', m); setMsg(null) }
+
+  /* Scanner barcode fisik tetap bisa dipakai saat Mode Kamera aktif: scanner mengetik sangat cepat lalu Enter.
+   * Ketikan manusia (jeda antar tombol > 60 ms) dan ketikan di kolom input diabaikan. */
+  useEffect(() => {
+    if (mode !== 'camera') return
+    let buf = '', lastT = 0
+    const h = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const now = Date.now()
+      if (now - lastT > 60) buf = ''
+      lastT = now
+      if (e.key === 'Enter') { const v = buf; buf = ''; if (v.length >= 8) { e.preventDefault(); void process(v, 'usb') } }
+      else if (e.key.length === 1) buf += e.key
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [mode, process])
 
   /* ------------------------------------------------------------ input manual */
   const [manual, setManual] = useState('')
@@ -164,11 +218,15 @@ export default function Scanner() {
           {mode === 'camera' ? (
             <Section title="Kamera" actions={scanning ? <Badge tone="green">Memindai…</Badge> : <Badge>Berhenti</Badge>}>
               <div className="space-y-3">
-                {cams.length > 1 && <select className="input" aria-label="Pilih kamera" value={camId} disabled={scanning} onChange={e => { setCamId(e.target.value); localStorage.setItem('camId', e.target.value) }}>{cams.map(c => <option key={c.id} value={c.id}>{c.label || `Kamera ${c.id.slice(0, 6)}`}</option>)}</select>}
-                <div id="qr-region" className={cn('mx-auto w-full max-w-md overflow-hidden rounded-xl bg-slate-900', !scanning && 'flex aspect-square items-center justify-center')}>{!scanning && <CameraOff className="text-slate-500" size={48} />}</div>
+                {cams.length > 1 && <select className="input" aria-label="Pilih kamera" value={camId} onChange={e => { setCamId(e.target.value); localStorage.setItem('camId', e.target.value); void startCam(e.target.value) }}>{cams.map(c => <option key={c.id} value={c.id}>{c.label || `Kamera ${c.id.slice(0, 6)}`}</option>)}</select>}
+                <div className="relative mx-auto aspect-square w-full max-w-md overflow-hidden rounded-xl bg-slate-900">
+                  <video ref={video} className="h-full w-full object-cover" playsInline muted autoPlay />
+                  {!scanning && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400">{camBusy ? <><Spinner className="h-8 w-8" /><span className="text-sm">Membuka kamera…</span></> : <CameraOff size={48} />}</div>}
+                  {scanning && <div className="pointer-events-none absolute inset-[12%] rounded-2xl border-4 border-white/70" />}
+                </div>
                 {camErr && <Alert tone="error">{camErr}</Alert>}
-                <div className="flex justify-center gap-2">{!scanning ? <button className="btn btn-primary" onClick={() => void startCam()}><Camera size={16} /> Mulai scan</button> : <button className="btn btn-danger" onClick={() => void stopCam()}><CameraOff size={16} /> Berhenti scan</button>}</div>
-                <p className="text-center text-xs text-slate-500">Di smartphone, kamera belakang dipilih otomatis. Kamera dimatikan saat berhenti atau pindah halaman.</p>
+                <div className="flex justify-center gap-2">{!scanning ? <button className="btn btn-primary" onClick={() => void startCam()}><Camera size={16} /> Mulai scan</button> : <button className="btn btn-danger" onClick={() => stopCam()}><CameraOff size={16} /> Berhenti scan</button>}</div>
+                <p className="text-center text-xs text-slate-500">Di smartphone, kamera belakang dipilih otomatis. Alat scan barcode fisik juga tetap terbaca di mode ini.</p>
               </div>
             </Section>
           ) : (

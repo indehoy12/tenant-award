@@ -15,7 +15,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage')), PublicInvitatio
 
 // Halaman dimuat di latar belakang setelah login (bertahap, tidak mengganggu), jadi berpindah menu tidak menunggu unduhan.
 const PREFETCH = {
-  staff: [() => import('./pages/RegDashboard'), () => import('./pages/Scanner'), () => import('html5-qrcode'), () => import('./pages/Attendance'), () => import('./pages/CheckinHistory')],
+  staff: [() => import('./pages/RegDashboard'), () => import('./pages/Scanner'), () => import('jsqr'), () => import('./pages/Attendance'), () => import('./pages/CheckinHistory')],
   adm: [() => import('./pages/Dashboard'), () => import('./pages/Tenants'), () => import('./pages/InvitationList'), () => import('./pages/GenerateQR'), () => import('./pages/Distribution'), () => import('./pages/DeliveryStatus'), () => import('./pages/Reports'), () => import('./pages/SettingsPage')],
 }
 const Loading = () => <div className="space-y-3 p-6" aria-busy="true" aria-label="Memuat"><Skeleton className="h-7 w-1/3" /><Skeleton className="h-24" /><Skeleton className="h-56" /></div>
