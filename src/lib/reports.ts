@@ -6,37 +6,41 @@ import type { ActivityLog, EventSettings, Invitation, Profile, Representative, R
 
 export type ReportId = 'ringkasan' | 'tenant' | 'kehadiran' | 'riwayat' | 'rekap'
 export type Cell = string | number | Date | null
-export interface ReportCol { header: string; key: string; width: number; type?: 'text' | 'int' | 'datetime'; align?: 'left' | 'center' | 'right' }
+export interface ReportCol { header: string; key: string; width: number; type?: 'text' | 'int' | 'datetime' | 'link'; align?: 'left' | 'center' | 'right' }
 export interface Report {
   id: ReportId; title: string; sheet: string; file: string; landscape: boolean
   kind: 'table' | 'kv'; columns: ReportCol[]; rows: Record<string, Cell>[]
   /** kolom numerik yang dijumlahkan pada baris total */
   totals?: string[]
 }
-export const REPORTS: { id: ReportId; title: string; desc: string }[] = [
-  { id: 'ringkasan', title: 'Ringkasan Acara', desc: 'Informasi acara, total tenant, undangan, kehadiran, dan persentase.' },
-  { id: 'tenant', title: 'Data Seluruh Tenant', desc: 'Seluruh tenant beserta kontak, kode undangan, status undangan dan kehadiran.' },
-  { id: 'kehadiran', title: 'Detail Kehadiran Tenant', desc: 'Nama perwakilan dan statusnya, jumlah nama/penyesuaian/akhir, waktu check-in, petugas.' },
-  { id: 'riwayat', title: 'Riwayat Check-in', desc: 'Seluruh perubahan check-in dan nama perwakilan (sebelum → sesudah, alasan, petugas).' },
-  { id: 'rekap', title: 'Rekap Jumlah Perwakilan', desc: 'Jumlah nama, hadir, tidak hadir, penyesuaian, dan jumlah akhir per tenant.' },
+export const REPORTS: { id: ReportId; title: string; desc: string; sheet: string }[] = [
+  { id: 'ringkasan', sheet: 'Ringkasan Acara', title: 'Ringkasan Acara', desc: 'Informasi acara, total tenant, undangan, kehadiran, dan persentase.' },
+  { id: 'tenant', sheet: 'Data Tenant', title: 'Data Seluruh Tenant', desc: 'Seluruh tenant beserta kontak, kode undangan, status undangan dan kehadiran.' },
+  { id: 'kehadiran', sheet: 'Detail Kehadiran', title: 'Detail Kehadiran Tenant', desc: 'Nama perwakilan dan statusnya, jumlah nama/penyesuaian/akhir, waktu check-in, petugas.' },
+  { id: 'riwayat', sheet: 'Riwayat Check-in', title: 'Riwayat Check-in', desc: 'Seluruh perubahan check-in dan nama perwakilan (sebelum → sesudah, alasan, petugas).' },
+  { id: 'rekap', sheet: 'Rekap Perwakilan', title: 'Rekap Jumlah Perwakilan', desc: 'Jumlah nama, hadir, tidak hadir, penyesuaian, dan jumlah akhir per tenant.' },
 ]
 
-interface TRow { id: string; company_name: string; contact_name: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null
-  invitations: Pick<Invitation, 'invitation_code' | 'email_status' | 'whatsapp_status' | 'is_active'>[]
+interface TRow { id: string; company_name: string; contact_name: string | null; position?: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null
+  invitations: Pick<Invitation, 'id' | 'invitation_code' | 'email_status' | 'whatsapp_status' | 'is_active'>[]
   attendance: { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number } | { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number }[] | null
   tenant_representatives: { id: string; representative_name: string; attendance_status: RepStatus; created_at: string }[] }
 interface CLog { id: string; tenant_id: string; activity_type: string; old_count: number | null; new_count: number | null; reason: string | null; performed_by: string | null; created_at: string }
 interface RLog { id: string; tenant_id: string; activity_type: string; old_name: string | null; new_name: string | null; old_status: string | null; new_status: string | null; reason: string | null; performed_by: string | null; created_at: string }
 
-export interface ReportContext { event: EventSettings | null; generatedAt: Date; tenants: TRow[]; clogs: CLog[]; rlogs: RLog[]; people: Map<string, string> }
+export interface ReportContext { seats?: Map<string, string>; event: EventSettings | null; generatedAt: Date; /** tautan undangan per tenant (hanya diisi saat mengunduh) */ links?: Map<string, string>; tenants: TRow[]; clogs: CLog[]; rlogs: RLog[]; people: Map<string, string> }
 
+function seatMap(asg: { tenant_id: string | null; table_no: number; seat_no: number }[]) {
+  const by = new Map<string, string[]>(); asg.forEach(a => { if (a.tenant_id) by.set(a.tenant_id, [...(by.get(a.tenant_id) || []), `M${a.table_no}-K${a.seat_no}`]) })
+  return new Map([...by].map(([k, v]) => [k, v.sort((x, y) => x.localeCompare(y, 'id', { numeric: true })).join(', ')]))
+}
 export async function loadReportContext(): Promise<ReportContext> {
-  const [ev, tenants, invs, atts, reps, clogs, rlogs, users] = await Promise.all([
+  const [ev, tenants, invs, atts, reps, clogs, rlogs, users, asg] = await Promise.all([
     getDoc(doc(db, 'event', 'main')), readAll<Tenant>('tenants'), readAll<Invitation>('invitations'), readAll<{ id: string; tenant_id: string; checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number }>('attendance'),
-    readAll<Representative>('representatives'), readAll<CLog>('checkin_logs'), readAll<RLog>('rep_logs'), readAll<Profile>('users'),
+    readAll<Representative>('representatives'), readAll<CLog>('checkin_logs'), readAll<RLog>('rep_logs'), readAll<Profile>('users'), readAll<{ tenant_id: string | null; table_no: number; seat_no: number }>('seating_assignments').catch(() => []),
   ])
   const byTime = <T extends { created_at: string }>(x: T[]) => x.sort((a, b) => a.created_at.localeCompare(b.created_at))
-  return { event: ev.exists() ? ({ id: ev.id, ...ev.data() } as EventSettings) : null, generatedAt: new Date(), tenants: joinTenants(tenants, invs, atts, reps) as unknown as TRow[], clogs: byTime(clogs), rlogs: byTime(rlogs), people: new Map(users.map(p => [p.id, p.full_name])) }
+  return { event: ev.exists() ? ({ id: ev.id, ...ev.data() } as EventSettings) : null, generatedAt: new Date(), tenants: joinTenants(tenants, invs, atts, reps) as unknown as TRow[], clogs: byTime(clogs), rlogs: byTime(rlogs), people: new Map(users.map(p => [p.id, p.full_name])), seats: seatMap(asg) }
 }
 
 const SEND: Record<SendStatus, [string, string]> = { belum: ['Belum dikirim', 'Belum dikirim'], diproses: ['Sedang diproses', 'Sedang diproses'], diterima: ['Diterima penyedia', 'Permintaan diterima API'], gagal: ['Gagal', 'Gagal'] }
@@ -64,9 +68,9 @@ export function buildReport(id: ReportId, c: ReportContext): Report {
       columns: [{ header: 'Keterangan', key: 'k', width: 46 }, { header: 'Nilai', key: 'v', width: 52, align: 'left' }], rows: kv.map(([k, v]) => ({ k, v })) }
   }
   if (id === 'tenant') return { id, title: 'Data Seluruh Tenant', sheet: 'Data Tenant', file: 'data-tenant', landscape: true, kind: 'table',
-    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'ID Tenant', key: 'id', width: 38 }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama Penerima', key: 'contact', width: 24 },
-      { header: 'Email Perusahaan', key: 'email', width: 30 }, { header: 'Nomor WhatsApp', key: 'wa', width: 17 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Status Undangan', key: 'inv', width: 46 }, { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' }],
-    rows: T.map((t, i) => ({ no: i + 1, id: t.id, company: t.company_name, contact: t.contact_name || '', email: t.company_email || '', wa: t.whatsapp_number || '', code: inv(t)?.invitation_code || '', inv: invStatus(t), att: att(t) ? 'Hadir' : 'Belum hadir' })) }
+    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'ID Tenant', key: 'id', width: 38 }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama Penerima', key: 'contact', width: 24 }, { header: 'Jabatan', key: 'position', width: 24 },
+      { header: 'Email Perusahaan', key: 'email', width: 30 }, { header: 'Nomor WhatsApp', key: 'wa', width: 17 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Meja · Kursi', key: 'seat', width: 18 }, ...(c.links ? [{ header: 'Tautan Undangan', key: 'link', width: 20, type: 'link' as const }] : []), { header: 'Status Undangan', key: 'inv', width: 46 }, { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' as const }],
+    rows: T.map((t, i) => ({ no: i + 1, id: t.id, company: t.company_name, contact: t.contact_name || '', position: t.position || '', email: t.company_email || '', wa: t.whatsapp_number || '', code: inv(t)?.invitation_code || '', seat: c.seats?.get(t.id) || '', link: c.links?.get(t.id) || '', inv: invStatus(t), att: att(t) ? 'Hadir' : 'Belum hadir' })) }
   if (id === 'kehadiran') return { id, title: 'Detail Kehadiran Tenant', sheet: 'Detail Kehadiran', file: 'detail-kehadiran', landscape: true, kind: 'table', totals: ['nama', 'adj', 'akhir'],
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 32 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Nama Perwakilan', key: 'names', width: 34 }, { header: 'Status Perwakilan', key: 'status', width: 18 },
       { header: 'Jumlah Nama', key: 'nama', width: 12, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' },

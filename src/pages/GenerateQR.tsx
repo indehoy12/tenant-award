@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Sparkles } from 'lucide-react'
+import { Download, Link2, Sparkles } from 'lucide-react'
 import { callFn } from '../lib/api'
 import { downloadBlob } from '../lib/utils'
 import { useTenants } from '../lib/data'
@@ -21,6 +21,11 @@ export default function GenerateQR() {
     setSel(new Set()); void q.reload()
     void ui.notify({ type: r.failed ? 'warning' : 'success', sticky: !!r.failed, title: 'Generate selesai', text: <>{r.created} undangan dibuat{r.skipped ? `, ${r.skipped} dilewati (sudah ada)` : ''}{r.failed ? `, ${r.failed} gagal: ${r.errors.join('; ')}` : ''}.</> })
   }
+  const copy = async (t: TenantRow) => {
+    const inv = t.invitations?.find(i => i.is_active); if (!inv) return
+    const it = await ui.run(async () => (await reveal([inv.id]))[0], { loading: 'Mengambil tautan…', silent: true }); if (!it) return void ui.error('Tautan tidak dapat diambil.')
+    try { await navigator.clipboard.writeText(it.link); void ui.success('Tautan undangan disalin', t.company_name) } catch { void ui.notify({ type: 'info', sticky: true, title: 'Salin tautan', text: <span className="break-all select-all text-xs">{it.link}</span> }) }
+  }
   const zip = async () => {
     const ids = all.flatMap(t => t.invitations?.filter(i => i.is_active).map(i => i.id) || []); if (!ids.length) return void ui.error('Belum ada undangan untuk diunduh.')
     await ui.run(async () => {
@@ -34,12 +39,13 @@ export default function GenerateQR() {
     { key: 'st', header: 'Undangan', sort: r => hasInv(r) ? 1 : 0, render: r => hasInv(r) ? <Badge tone="green">{r.invitations.find(i => i.is_active)!.invitation_code}</Badge> : <Badge tone="amber">Belum dibuat</Badge> },
   ]
   return <>
-    <PageHeader title="Generate QR Code" subtitle={`${pending.length} dari ${all.length} tenant belum memiliki undangan.`} actions={<>
+    <PageHeader title="Link & QR Code" subtitle={pending.length ? `${pending.length} dari ${all.length} tenant belum memiliki tautan.` : `Semua ${all.length} tenant sudah memiliki tautan undangan dan QR Code.`} actions={<>
       <button className="btn btn-secondary" onClick={() => void zip()}><Download size={16} /> Unduh semua QR (ZIP)</button>
-      <button className="btn btn-primary" disabled={!pending.length} onClick={() => void generate()}><Sparkles size={16} /> Generate semua yang belum ({pending.length})</button></>} />
-    <div className="mb-4"><Alert tone="info">QR hanya berisi token acak yang aman (tanpa data pribadi tenant). Database menyimpan hash token; token dibentuk ulang oleh server saat undangan dikirim atau QR diunduh.</Alert></div>
+      <button className="btn btn-primary" disabled={!pending.length} onClick={() => void generate()}><Sparkles size={16} /> Buat untuk yang belum ({pending.length})</button></>} />
+    <div className="mb-4"><Alert tone="info">Tenant baru (input manual maupun import) <b>otomatis</b> mendapat tautan + QR Code. Email dan WhatsApp bersifat opsional; tautan bisa disalin dan dibagikan manual. QR hanya berisi token acak yang aman (tanpa data pribadi tenant). Database menyimpan hash token; token dibentuk ulang oleh server saat undangan dikirim atau QR diunduh.</Alert></div>
     <DataTable rows={all} columns={cols} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} selectable selected={sel} onSelect={setSel} searchText={r => `${r.company_name} ${r.contact_name || ''}`}
       filterFn={undefined} toolbar={<button className="btn btn-primary btn-sm" disabled={!sel.size} onClick={() => void generate([...sel].filter(id => pending.some(t => t.id === id)))}>Generate terpilih ({[...sel].filter(id => pending.some(t => t.id === id)).length})</button>}
-      initialSort={{ key: 'st', dir: 'asc' }} empty="Belum ada tenant." />
+      initialSort={{ key: 'st', dir: 'asc' }} empty="Belum ada tenant."
+      actions={r => hasInv(r) ? <button className="btn btn-secondary btn-sm" onClick={() => void copy(r)}><Link2 size={14} /> Salin tautan</button> : null} />
   </>
 }

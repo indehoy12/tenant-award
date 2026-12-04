@@ -3,8 +3,10 @@
 @tailwind utilities;
 
 @layer base {
-  /* Tinggi area bawah yang disisakan agar konten/tombol tidak tertutup badge "Powered by Netlify" (±50 px + jarak) */
-  :root { --badge-h: 72px; }
+  /* Tinggi area bawah yang disisakan agar konten/tombol tidak tertutup badge "Powered by Netlify" (±50 px + jarak 16-20 px) */
+  :root { --badge-h: 88px; }
+  /* Kolom/tabel yang bisa digulir: ujung bawahnya juga diberi ruang agar baris terakhir & pagination tidak tertimpa badge */
+  html, body { scroll-padding-bottom: var(--badge-h); }
   html { -webkit-tap-highlight-color: transparent; }
   body { font-family: Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif; }
 }

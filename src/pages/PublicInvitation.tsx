@@ -1,68 +1,73 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Download, Navigation, CheckCircle2 } from 'lucide-react'
+import { CheckCircle2, MapPin } from 'lucide-react'
 import QRCode from 'qrcode'
-import { downloadBlob, slug } from '../lib/utils'
 import { Skeleton } from '../components/ui'
-import { Logos, Trophy, dateEn, splitTitle, time12 } from '../components/Brand'
-import type { ProgrammeItem } from '../lib/types'
 
-interface Inv { active: boolean; code: string; company_name: string; contact_name: string | null; checked_in_at: string | null
-  event: { event_name: string; subtitle: string | null; description: string | null; event_date: string | null; start_time: string | null; end_time: string | null; venue_name: string | null; venue_address: string | null
-    google_maps_url: string | null; logo_url: string | null; banner_url: string | null; programme: ProgrammeItem[] | null } | null }
+interface Inv { active: boolean; code: string; company_name: string; contact_name: string | null; position?: string | null; checked_in_at: string | null
+  event: { event_name: string; google_maps_url: string | null } | null }
 
-const Shell = ({ children }: { children: React.ReactNode }) => <div className="min-h-dvh bg-brand-900 pb-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] text-white"><div className="mx-auto max-w-md px-4 pt-6">{children}<img src="/brand/scene.jpg" alt="" className="scene-fade -mx-4 mt-8 block w-[calc(100%+2rem)] max-w-none" /></div></div>
+/** Rasio halaman undangan resmi (A5): 875 x 1241 */
+const RATIO = '875 / 1241'
+const Page = ({ src, alt, eager, children }: { src: string; alt: string; eager?: boolean; children?: React.ReactNode }) =>
+  <div className="relative w-full overflow-hidden bg-brand-900 sm:rounded-xl sm:shadow-2xl" style={{ aspectRatio: RATIO, containerType: 'inline-size' }}>
+    <img src={src} alt={alt} width={1166} height={1654} loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} className="absolute inset-0 h-full w-full select-none object-cover" />
+    {children}
+  </div>
 
-/** Undangan digital milik satu tenant. Tata letak mengikuti undangan resmi (Gala Dinner Invitation), berbahasa Inggris. */
+const Shell = ({ children }: { children: React.ReactNode }) =>
+  <div className="min-h-dvh bg-[#020f2e] pb-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] text-white"><div className="mx-auto flex w-full max-w-[560px] flex-col gap-3 sm:py-6">{children}</div></div>
+
+/** Ukuran huruf nama (satuan cqw = % lebar halaman) menyesuaikan panjang teks agar tidak terpotong / bertabrakan. */
+const nameSize = (s: string, base = 4.6) => `${Math.max(2.5, Math.min(base, base * 17 / Math.max(s.length, 1)))}cqw`
+const companySize = (s: string, tight: boolean) => `${(s.length > 46 ? 1.9 : s.length > 32 ? 2.2 : 2.6) - (tight ? 0.2 : 0)}cqw`
+
+/**
+ * Undangan digital resmi: tiga halaman PDF asli (cover, undangan personal, rundown) + area QR Code & Open Location.
+ * Hanya nama tamu dan nama perusahaan yang dipersonalisasi. Tanpa RSVP, tanpa tombol tambahan.
+ */
 export default function PublicInvitation() {
   const { token = '' } = useParams(), [d, setD] = useState<Inv | null>(null), [err, setErr] = useState(''), [qr, setQr] = useState('')
   useEffect(() => {
-    fetch(`/.netlify/functions/invitation-public?token=${encodeURIComponent(token)}`).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Invitation not found.'); setD(j); setQr(await QRCode.toDataURL(token, { width: 640, margin: 2, errorCorrectionLevel: 'M' })) }).catch(e => setErr((e as Error).message))
+    fetch(`/.netlify/functions/invitation-public?token=${encodeURIComponent(token)}`).then(async r => {
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Invitation not found.')
+      setD(j); setQr(await QRCode.toDataURL(token, { width: 720, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }))
+    }).catch(e => setErr((e as Error).message))
   }, [token])
   useEffect(() => { if (d?.event) document.title = `Invitation · ${d.event.event_name}` }, [d])
-  if (err) return <Shell><div className="mt-24 rounded-2xl bg-white/95 p-6 text-center text-slate-800"><h1 className="font-display text-xl font-bold">Invitation not found</h1><p className="mt-2 text-sm text-slate-600">Please check your link or contact the committee.</p></div></Shell>
-  if (!d) return <Shell><div className="space-y-4 pt-10"><Skeleton className="h-10 !bg-white/10" /><Skeleton className="h-64 !bg-white/10" /><Skeleton className="h-32 !bg-white/10" /></div></Shell>
-  const e = d.event, [brand, title] = splitTitle(e?.event_name || 'Tenant Excellence Awards'), prog = e?.programme || []
-  const addr = (e?.venue_address || '').split(/\r?\n/).filter(Boolean)
+
+  if (err) return <Shell><div className="mx-4 mt-24 rounded-2xl bg-white/95 p-6 text-center text-slate-800"><h1 className="font-display text-xl font-bold">Invitation not found</h1><p className="mt-2 text-sm text-slate-600">Please check your link or contact the committee.</p></div></Shell>
+  if (!d) return <Shell><div style={{ aspectRatio: RATIO }} className="skel !rounded-none !bg-white/10 sm:!rounded-xl" aria-busy="true" aria-label="Loading invitation" /></Shell>
+
+  const guest = d.contact_name?.trim() || 'Valued Guest', pos = d.position?.trim() || '', company = d.company_name.trim(), maps = d.event?.google_maps_url
   return (
     <Shell>
-      <Logos className="mx-auto w-full" />
+      <Page src="/brand/inv-1.jpg" alt="Industropolis Batang Tenant Excellence Awards 2026 — Gala Dinner Invitation" eager />
 
-      <section className="mt-8 text-center">
-        <p className="text-sm">Dear</p>
-        <h1 className="gold-text font-display text-3xl leading-tight">{d.contact_name || 'Valued Guest'}</h1>
-        <p className="mt-1 text-base">{d.company_name}</p>
-        <p className="mt-5 text-sm">We are delighted to invite you to join us for the</p>
-        <Trophy className="mx-auto mt-3 h-28 w-28" />
-        {brand && <div className="font-display text-xs font-bold uppercase tracking-[0.35em]">{brand}</div>}
-        <h2 className="gold-text mx-auto max-w-[19rem] text-balance font-display text-4xl leading-[1.05]">{title}</h2>
-        {e?.subtitle && <div className="mt-2 font-display text-xs font-bold uppercase tracking-[0.5em]">{e.subtitle}</div>}
-        <div className="gold-rule my-3" />
-        {e?.event_date && <p className="font-display text-2xl font-bold">{dateEn(e.event_date)}</p>}
-        {e?.start_time && <p className="mt-1 text-sm">Time: {time12(e.start_time)}{e.end_time ? ` – ${time12(e.end_time)}` : ''} WIB</p>}
-        <div className="mt-4 space-y-0.5 text-lg leading-snug">{e?.venue_name && <p>{e.venue_name}</p>}{addr.map((l, i) => <p key={i}>{l}</p>)}</div>
-        {e?.google_maps_url && <a href={e.google_maps_url} target="_blank" rel="noreferrer noopener" className="mt-4 inline-flex items-center gap-2 rounded-lg border border-gold-400 px-4 py-2 text-sm font-medium text-gold-200 hover:bg-white/10"><Navigation size={16} /> Open in Google Maps</a>}
+      <Page src="/brand/inv-2.jpg" alt={`Invitation for ${guest}, ${company}`} eager>
+        <div className="absolute inset-x-0 flex flex-col items-center px-[7%] text-center" style={{ top: pos ? '14.6%' : '15.2%' }}>
+          <h1 className="gold-text font-display font-normal leading-[1.15]" style={{ fontSize: nameSize(guest, pos ? 4.1 : 4.6), overflowWrap: 'anywhere' }}>{guest}</h1>
+          {pos && <p className="max-w-full font-display italic leading-[1.25] text-white/85" style={{ fontSize: nameSize(pos, 2.2), overflowWrap: 'anywhere' }}>{pos}</p>}
+          <p className="mt-[0.5cqw] max-w-full font-medium leading-[1.25] text-white" style={{ fontSize: companySize(company, !!pos), overflowWrap: 'anywhere', fontFamily: "Bahnschrift, Inter, ui-sans-serif, system-ui, sans-serif" }}>{company}</p>
+        </div>
+      </Page>
+
+      <Page src="/brand/inv-3.jpg" alt="Event Programme — Friday, 11 December 2026" />
+
+      <section aria-label="Registration QR code and location" className="bg-brand-900 px-5 pb-8 pt-7 text-center sm:rounded-xl sm:shadow-2xl">
+        <div className="gold-rule mb-5" />
+        {!d.active
+          ? <p className="mx-auto max-w-xs rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This invitation is no longer active. Please contact the committee.</p>
+          : <>
+            <div className="mx-auto w-fit rounded-2xl border-2 border-gold-400 bg-white p-3 shadow-xl">
+              {qr ? <img src={qr} alt="Your registration QR code" width={720} height={720} className="block h-[min(64vw,15rem)] w-[min(64vw,15rem)]" /> : <Skeleton className="h-60 w-60" />}
+            </div>
+            <p className="mt-3 font-mono text-base font-bold tracking-[0.18em] text-gold-300">{d.code}</p>
+            <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-white/90">Please present this QR code at the registration desk upon arrival.</p>
+            {d.checked_in_at && <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={14} /> Checked in</p>}
+            {maps && <div className="mt-5"><a href={maps} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gold-400 bg-gold-400/10 px-6 py-2.5 text-sm font-semibold text-gold-200 transition hover:bg-gold-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-300"><MapPin size={16} /> Open Location</a></div>}
+          </>}
       </section>
-
-      <section className="mt-8 rounded-2xl border-2 border-gold-400 bg-white p-5 text-center text-slate-800 shadow-2xl" aria-label="Your entry pass">
-        <p className="font-display text-xs font-bold uppercase tracking-[0.35em] text-brand-900">Your Entry Pass</p>
-        {!d.active ? <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This invitation is no longer active. Please contact the committee.</p> : <>
-          {qr ? <img src={qr} alt="Your QR code" className="mx-auto mt-3 h-56 w-56" /> : <Skeleton className="mx-auto mt-3 h-56 w-56" />}
-          <p className="mt-1 font-mono text-lg font-bold tracking-wider text-brand-900">{d.code}</p>
-          <p className="text-xs text-slate-500">Please present this QR code at the registration desk.</p>
-          <button className="btn btn-secondary btn-sm mt-3" onClick={async () => downloadBlob(await (await fetch(qr)).blob(), `QR-${d.code}-${slug(d.company_name)}.png`)}><Download size={14} /> Download QR (PNG)</button>
-          {d.checked_in_at && <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={14} /> Checked in</p>}</>}
-      </section>
-
-      {prog.length > 0 && <section className="mt-10" aria-label="Event programme">
-        <div className="text-center"><p className="font-display text-xs font-bold uppercase tracking-[0.35em]">{brand || e?.event_name}</p><h3 className="gold-text font-display text-3xl">Event Programme</h3>
-          {e?.event_date && <p className="mt-1 font-display text-xl font-bold">{dateEn(e.event_date)}</p>}<p className="text-sm italic">All times in WIB</p><div className="gold-rule my-3" /></div>
-        <ul className="divide-y divide-gold-500/60 border-y border-gold-500/60">{prog.map((p, i) => (
-          <li key={i} className={`flex gap-4 py-3 ${p.highlight ? 'my-2 rounded-2xl border border-gold-400 bg-white/5 px-3 shadow-[0_0_18px_rgba(223,176,74,.25)]' : ''}`}>
-            <div className="w-28 shrink-0 font-display text-base font-bold text-gold-300">{p.time}</div>
-            <div className="border-l border-white/60 pl-4"><div className={`font-semibold ${p.highlight ? 'text-gold-300' : ''}`}>{p.title}</div>{p.desc && <div className="text-sm text-white/80">{p.desc}</div>}</div></li>))}</ul>
-      </section>}
-      <p className="mt-10 pb-2 text-center text-xs text-white/50">Created by Sumber Rejeki Tech</p>
     </Shell>
   )
 }

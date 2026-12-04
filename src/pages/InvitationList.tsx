@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Download, Link2, QrCode, RefreshCcw } from 'lucide-react'
+import { Download, FileText, FolderArchive, Link2, QrCode, RefreshCcw } from 'lucide-react'
 import QRCode from 'qrcode'
 import { callFn } from '../lib/api'
 import { downloadBlob, fmtDateTime, slug } from '../lib/utils'
 import { useTenants } from '../lib/data'
+import { useEvent } from '../lib/event'
+import { buildInvitationPdf, pdfFileName } from '../lib/invitationPdf'
 import type { Invitation, TenantRow } from '../lib/types'
 import { DataTable, type Column } from '../components/DataTable'
 import { Modal, PageHeader, SendBadge, useUI } from '../components/ui'
@@ -29,26 +31,42 @@ function QrModal({ item, onClose }: { item: RevealItem; onClose: () => void }) {
 }
 
 export default function InvitationList() {
-  const ui = useUI(), q = useTenants()
+  const ui = useUI(), q = useTenants(), { event } = useEvent()
   const [qr, setQr] = useState<RevealItem | null>(null)
   const rows: Row[] = (q.data || []).flatMap(t => { const i = t.invitations?.find(x => x.is_active); return i ? [{ ...t, inv: i }] : [] })
   const show = async (r: Row) => { const it = await ui.run(async () => (await reveal([r.inv.id]))[0], { loading: 'Mengambil QR…' }); if (it) setQr(it) }
+  const pdfOf = (r: Row, it: RevealItem) => buildInvitationPdf({ guest: r.contact_name?.trim() || 'Valued Guest', position: r.position, company: r.company_name, token: it.token, code: it.code, mapsUrl: event?.google_maps_url })
+  const pdf = async (r: Row) => {
+    const ok = await ui.run(async () => { const it = (await reveal([r.inv.id]))[0]; downloadBlob(new Blob([await pdfOf(r, it) as BlobPart], { type: 'application/pdf' }), pdfFileName(r.company_name)); return true }, { loading: 'Membuat PDF…', success: 'PDF undangan diunduh' }); void ok
+  }
+  const pdfZip = async () => {
+    if (!rows.length) return void ui.error('Belum ada undangan untuk diunduh.')
+    await ui.run(async () => {
+      const JSZip = (await import('jszip')).default, z = new JSZip(), by = new Map(rows.map(r => [r.inv.id, r])), used = new Set<string>()
+      for (let i = 0; i < rows.length; i += 50) for (const it of await reveal(rows.slice(i, i + 50).map(r => r.inv.id))) {
+        const r = by.get(it.id); if (!r) continue
+        let name = pdfFileName(r.company_name); if (used.has(name)) name = name.replace(/\.pdf$/, `-${it.code}.pdf`); used.add(name)
+        z.file(name, await pdfOf(r, it))
+      }
+      downloadBlob(await z.generateAsync({ type: 'blob' }), 'undangan-pdf-tenant.zip'); return true
+    }, { loading: `Membuat ${rows.length} PDF…`, success: 'ZIP PDF undangan diunduh' })
+  }
   const regen = async (r: Row) => {
     if (!await ui.confirm({ title: 'Buat ulang QR Code?', danger: true, okLabel: 'Buat ulang', text: <>QR dan tautan lama milik <b>{r.company_name}</b> tidak akan berlaku lagi, dan status pengiriman direset. Kirim ulang undangan setelahnya.</> })) return
     const ok = await ui.run(async () => { await callFn('invitations', { action: 'regenerate', invitationId: r.inv.id }); return true }, { loading: 'Membuat ulang…', success: 'QR dibuat ulang' }); if (ok) void q.reload()
   }
   const cols: Column<Row>[] = [
     { key: 'code', header: 'Kode', sort: r => r.inv.invitation_code, render: r => <span className="font-mono text-xs font-semibold">{r.inv.invitation_code}</span> },
-    { key: 'tenant', header: 'Tenant', sort: r => r.company_name, render: r => <><div className="font-medium">{r.company_name}</div><div className="text-xs text-slate-500">{r.contact_name || '-'}</div></> },
+    { key: 'tenant', header: 'Tenant', sort: r => r.company_name, render: r => <><div className="font-medium">{r.company_name}</div><div className="text-xs text-slate-500">{r.contact_name || '-'}{r.position ? ` · ${r.position}` : ''}</div></> },
     { key: 'em', header: 'Email', render: r => <SendBadge status={r.inv.email_status} channel="email" /> },
     { key: 'wa', header: 'WhatsApp', render: r => <SendBadge status={r.inv.whatsapp_status} channel="whatsapp" /> },
     { key: 'cr', header: 'Dibuat', sort: r => r.inv.created_at, render: r => <span className="text-xs text-slate-500">{fmtDateTime(r.inv.created_at)}</span> },
   ]
   return <>
-    <PageHeader title="Daftar Undangan" subtitle="Satu tenant memiliki satu undangan digital dan satu QR Code unik." />
+    <PageHeader title="Daftar Undangan" subtitle="Satu tenant memiliki satu undangan digital dan satu QR Code unik." actions={<button className="btn btn-secondary" onClick={() => void pdfZip()}><FolderArchive size={16} /> Unduh semua PDF (ZIP)</button>} />
     <DataTable rows={rows} columns={cols} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} searchText={r => `${r.company_name} ${r.contact_name || ''} ${r.inv.invitation_code}`} searchPlaceholder="Cari tenant atau kode…" initialSort={{ key: 'tenant', dir: 'asc' }}
       empty="Belum ada undangan. Buat di menu Generate QR Code."
-      actions={r => <><button className="btn btn-secondary btn-sm" onClick={() => void show(r)}><QrCode size={14} /> QR</button><button className="btn btn-ghost btn-sm text-rose-600" title="Buat ulang QR" aria-label={`Buat ulang QR ${r.company_name}`} onClick={() => void regen(r)}><RefreshCcw size={14} /></button></>} />
+      actions={r => <><button className="btn btn-secondary btn-sm" onClick={() => void show(r)}><QrCode size={14} /> QR</button><button className="btn btn-secondary btn-sm" title="Unduh PDF undangan personal" onClick={() => void pdf(r)}><FileText size={14} /> PDF</button><button className="btn btn-ghost btn-sm text-rose-600" title="Buat ulang QR" aria-label={`Buat ulang QR ${r.company_name}`} onClick={() => void regen(r)}><RefreshCcw size={14} /></button></>} />
     {qr && <QrModal item={qr} onClose={() => setQr(null)} />}
   </>
 }

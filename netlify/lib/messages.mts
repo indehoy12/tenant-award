@@ -4,36 +4,38 @@ import type { EventRow } from './common.mts'
 const B1 = '\u0001', B2 = '\u0002'   // WhatsApp = *teks*, email = <b>teks</b>
 const time12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 const dateEn = (s: string) => { const v = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(new Date(s + 'T00:00:00Z')).map(p => [p.type, p.value])); return `${v.weekday}, ${v.day} ${v.month} ${v.year}` }
-const fullTitle = (e: EventRow) => [e.event_name, e.subtitle].filter(Boolean).join(' - ')
+const BRAND = 'Industropolis Batang', COMMITTEE = 'IBEX 2026 Committee'
+/** "Industropolis Batang Tenant Excellence Awards 2026" (awalan ditambahkan bila pengaturan acara tidak memuatnya) */
+const officialName = (e: EventRow) => /^Industropolis Batang/i.test(e.event_name) ? e.event_name : `${BRAND} ${e.event_name}`
+const fullTitle = (e: EventRow) => `${officialName(e)} Gala Dinner`
 
-export interface PesanInput { tenant: { company_name: string; contact_name: string | null }; event: EventRow; code: string; link: string; adaGambar: boolean }
+export interface PesanInput { tenant: { company_name: string; contact_name: string | null; position?: string | null }; event: EventRow; code: string; link: string; adaGambar: boolean }
 
-export function isiPesan({ tenant, event, code, link, adaGambar }: PesanInput) {
+export function isiPesan({ tenant, event, code, link }: PesanInput) {
+  void code
   const venue = [event.venue_name, ...(event.venue_address || '').split(/\r?\n/)].map(s => s?.trim()).filter(Boolean) as string[]
   const teks = [
-    `Dear ${B1}${tenant.contact_name?.trim() || 'Valued Guest'}${B2}`,
-    tenant.company_name,
+    `Dear ${B1}${tenant.contact_name?.trim() || 'Valued Guest'}${B2},`,
     '',
-    'We are delighted to invite you to join us for the',
-    `${B1}${fullTitle(event)}${B2}`,
+    [tenant.position?.trim(), tenant.company_name].filter(Boolean).join('\n'),
     '',
-    ...(event.event_date ? [`${B1}${dateEn(event.event_date)}${B2}`] : []),
-    ...(event.start_time ? [`Time: ${time12(event.start_time)}${event.end_time ? ` – ${time12(event.end_time)}` : ''} WIB`] : []),
-    ...venue,
-    ...(event.google_maps_url ? ['', 'Location (Google Maps):', event.google_maps_url] : []),
+    `We are delighted to invite you to join us for the ${B1}${fullTitle(event)}${B2}.`,
     '',
-    `Your invitation code: ${B1}${code}${B2}`,
-    adaGambar ? 'Please present the attached QR code at the registration desk on arrival. If it does not display, open your digital invitation:' : 'Please present the QR code on your digital invitation at the registration desk on arrival:',
+    ...(event.event_date ? [`${B1}${dateEn(event.event_date)}${B2}`, ''] : []),
+    ...(event.start_time ? [`Registration opens at ${time12(event.start_time)} WIB.`, ''] : []),
+    ...(venue.length ? [venue.join('\n'), ''] : []),
+    'Please access your official invitation and registration QR Code through the following link:',
+    '',
     link,
     '',
-    'If the QR code cannot be scanned, simply tell our team your company name or invitation code. Attending representatives may be registered or updated at the registration desk.',
+    'Please present your QR Code at the registration desk upon arrival.',
     '',
-    'We look forward to celebrating with you.',
+    'We look forward to welcoming you.',
     '',
-    'Warm regards,',
-    `${event.event_name} Committee`,
+    'Best regards,',
+    COMMITTEE,
   ].join('\n')
-  return { teks, subject: `Invitation: ${fullTitle(event)} - ${tenant.company_name}` }
+  return { teks, subject: `Official Invitation \u2014 ${officialName(event)}` }
 }
 
 // Email disamarkan di WhatsApp (ma***@gmail.com) supaya tidak terbuka penuh bila nomor HP ternyata milik orang lain.
@@ -52,7 +54,7 @@ export function isiPesanArahEmail({ tenant, event, email, dari, link }: { tenant
     '',
     `Please reply ${B1}Received${B2} once you have received the invitation.`,
     '',
-    `Thank you. ${event.event_name} Committee`,
+    `Thank you. ${COMMITTEE}`,
   ].join('\n')
   return { teks }
 }
@@ -70,9 +72,9 @@ export function untukHtml(t: string, event: EventRow, cid?: string) {
   const serif = "'Times New Roman',Times,Georgia,serif"
   return `<div style="background:#eef1f7;padding:20px 8px"><div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#18212f;max-width:580px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #d6dcea">`
     + `<div style="background:${NAVY};padding:28px 24px;text-align:center">`
-    + `<div style="font-family:${serif};font-weight:bold;letter-spacing:4px;font-size:12px;color:#fff;text-transform:uppercase">${esc(event.event_name.startsWith('Industropolis Batang') ? 'Industropolis Batang' : '')}</div>`
-    + `<div style="font-family:${serif};font-size:30px;line-height:1.15;color:${GOLD};margin:8px 0 10px">${esc(event.event_name.replace(/^Industropolis Batang\s+/, ''))}</div>`
+    + `<div style="font-family:${serif};font-weight:bold;letter-spacing:4px;font-size:12px;color:#fff;text-transform:uppercase">${esc(BRAND)}</div>`
+    + `<div style="font-family:${serif};font-size:30px;line-height:1.15;color:${GOLD};margin:8px 0 10px">${esc(officialName(event).replace(/^Industropolis Batang\s+/i, ''))}</div>`
     + `<div style="height:2px;width:70px;background:${GOLD};margin:0 auto 10px"></div>`
-    + `<div style="font-family:${serif};font-weight:bold;letter-spacing:5px;font-size:12px;color:#fff;text-transform:uppercase">${esc(event.subtitle || '')} Invitation</div></div>`
+    + `<div style="font-family:${serif};font-weight:bold;letter-spacing:5px;font-size:12px;color:#fff;text-transform:uppercase">Gala Dinner Invitation</div></div>`
     + `<div style="padding:24px">` + (cid ? `<p style="text-align:center;margin:0 0 18px"><img src="cid:${cid}" width="240" height="240" alt="QR code" style="border:3px solid ${GOLD};border-radius:12px"></p>` : '') + body + `</div></div></div>`
 }

@@ -1,6 +1,6 @@
 import { Suspense, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Building2, Mail, ScanLine, FileBarChart, Users, ShieldCheck, Settings, ChevronsLeft, ChevronsRight, Menu, X, LogOut, KeyRound, ChevronDown } from 'lucide-react'
+import { LayoutDashboard, Building2, Mail, ScanLine, FileBarChart, Users, ShieldCheck, Settings, ChevronsLeft, ChevronsRight, Menu, X, LogOut, KeyRound, ChevronDown, Armchair } from 'lucide-react'
 import { Trophy } from './Brand'
 import { useAuth } from '../lib/auth'
 import { useEvent } from '../lib/event'
@@ -19,15 +19,13 @@ export const MENU: Group[] = [
   { label: 'Dashboard', icon: <LayoutDashboard size={18} />, roles: ADM, items: [{ label: 'Dashboard', to: '/app/dashboard' }] },
   { label: 'Manajemen Tenant', icon: <Building2 size={18} />, roles: ADM, items: [{ label: 'Data Tenant', to: '/app/tenant' }, { label: 'Import Tenant', to: '/app/tenant/import' }] },
   { label: 'Undangan', icon: <Mail size={18} />, roles: ADM, items: [
-    { label: 'Daftar Undangan', to: '/app/undangan' }, { label: 'Generate QR Code', to: '/app/undangan/generate' },
-    { label: 'Distribusi Undangan', to: '/app/undangan/distribusi' }, { label: 'Status Pengiriman', to: '/app/undangan/status' }] },
+    { label: 'Link & QR Code', to: '/app/undangan/generate' }, { label: 'Daftar Undangan', to: '/app/undangan' },
+    { label: 'Distribusi Undangan', to: '/app/undangan/distribusi' }] },
+  { label: 'Seating', icon: <Armchair size={18} />, items: [{ label: 'Denah Interaktif', to: '/app/seating' }, { label: 'Alokasi Kursi', to: '/app/seating/alokasi', roles: ADM }, { label: 'Manajemen Meja', to: '/app/seating/meja', roles: ADM }] },
   { label: 'Registrasi Acara', icon: <ScanLine size={18} />, items: [
     { label: 'Dashboard Registrasi', to: '/app/registrasi' }, { label: 'Scan QR Code', to: '/app/registrasi/scan' },
     { label: 'Data Kehadiran', to: '/app/registrasi/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/registrasi/riwayat' }] },
-  { label: 'Laporan', icon: <FileBarChart size={18} />, roles: ADM, items: [
-    { label: 'Ringkasan Acara', to: '/app/laporan/ringkasan' }, { label: 'Data Seluruh Tenant', to: '/app/laporan/tenant' },
-    { label: 'Detail Kehadiran Tenant', to: '/app/laporan/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/laporan/riwayat' },
-    { label: 'Rekap Jumlah Perwakilan', to: '/app/laporan/rekap' }] },
+  { label: 'Laporan', icon: <FileBarChart size={18} />, roles: ADM, items: [{ label: 'Laporan', to: '/app/laporan' }] },
   { label: 'Manajemen Pengguna', icon: <Users size={18} />, roles: SUP, items: [
     { label: 'Data Pengguna', to: '/app/pengguna' }, { label: 'Tambah Pengguna', to: '/app/pengguna/tambah' }, { label: 'Role dan Hak Akses', to: '/app/pengguna/role' }] },
   { label: 'Aktivitas Sistem', icon: <ShieldCheck size={18} />, roles: SUP, items: [{ label: 'Audit Log', to: '/app/aktivitas/audit' }, { label: 'Aktivitas Pengguna', to: '/app/aktivitas/pengguna' }] },

@@ -16,7 +16,7 @@ export default (req: Request) => guard(async () => {
 
   const invRef = c.db.collection('invitations').doc(invitationId!), invS = await invRef.get(), inv = invS.exists ? { id: invS.id, ...invS.data() } as { id: string; tenant_id: string; invitation_code: string; token_version: number; is_active: boolean } : null
   if (!inv || !inv.is_active) return json({ error: 'Undangan tidak ditemukan atau tidak aktif.' }, 404)
-  const tS = await c.db.collection('tenants').doc(inv.tenant_id).get(), tenant = tS.exists ? { id: tS.id, ...tS.data() } as { id: string; company_name: string; contact_name: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null } : null
+  const tS = await c.db.collection('tenants').doc(inv.tenant_id).get(), tenant = tS.exists ? { id: tS.id, ...tS.data() } as { id: string; company_name: string; contact_name: string | null; position?: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null } : null
   if (!tenant || tenant.deleted_at) return json({ error: 'Data tenant tidak ditemukan.' }, 404)
   const event = await getEvent(c.db)
   if (!event?.event_date || !event.venue_name) return json({ error: 'Informasi acara belum lengkap. Isi tanggal dan nama lokasi di menu Pengaturan Acara sebelum mengirim undangan.' }, 400)

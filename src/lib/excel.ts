@@ -47,6 +47,7 @@ function addSheet(wb: Workbook, ws: Worksheet, rep: Report, ctx: ReportContext, 
       const cell = ws.getCell(r, ci + 1); let v = row[c.key] as unknown
       if (v instanceof Date) { v = wib(v); cell.numFmt = 'dd/mm/yyyy hh:mm' } else if (typeof v === 'number') cell.numFmt = c.type === 'int' || Number.isInteger(v) ? '#,##0' : '#,##0.0'
       cell.value = v as never; style(cell, c.align || (typeof v === 'number' || v instanceof Date ? 'center' : 'left'))
+      if (c.type === 'link' && typeof v === 'string' && v) { cell.value = { text: 'Buka undangan', hyperlink: v }; cell.font = { color: { argb: 'FF1D3F8F' }, underline: true } }
       if (rep.kind === 'kv' && ci === 0) cell.font = { bold: true }
       if (ri % 2 === 1 && rep.kind === 'table') cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }
     })

@@ -5,6 +5,7 @@ import { loadTenant, overviewRow, type OvRow } from '../lib/scan'
 import { fmtDateTime, REP_LABEL } from '../lib/utils'
 import type { LookupResult, RepStatus } from '../lib/types'
 import { Alert, Badge, Modal, useUI } from './ui'
+import { useSeating, seatText } from '../lib/seating'
 
 interface RepRow { key: string; id?: string; cid?: string; name: string; status: RepStatus }
 let seq = 0
@@ -29,7 +30,7 @@ export function CheckinDialog({ data, onClose, onSaved, onSubmit }: {
   /** Bila diisi, tombol Simpan tidak menunggu server: panel langsung tertutup dan pemanggil menyimpan di latar belakang (alur scan cepat). */
   onSubmit?: (payload: SavePayload, info: { already: boolean; company: string }) => void
 }) {
-  const ui = useUI()
+  const ui = useUI(), seating = useSeating()
   const already = !!data.attendance, tenant = data.tenant!
   const initial = useMemo<RepRow[]>(() => (data.reps || []).map(r => ({ key: r.id, id: r.id, name: r.name, status: !already && r.status === 'terdaftar' ? 'hadir' : r.status })), [data, already])
   const initAdj = data.attendance?.adjusted ?? 0
@@ -68,6 +69,7 @@ export function CheckinDialog({ data, onClose, onSaved, onSubmit }: {
         <button className="btn btn-success" disabled={saving || (already && !dirty)} onClick={() => void save()}>{saving ? 'Menyimpan…' : already ? 'Simpan perubahan' : 'Simpan check-in'}</button></>}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><div><span className="text-slate-500">Kode undangan</span> <b className="font-mono">{data.invitation?.code}</b></div>{tenant.contact_name && <div><span className="text-slate-500">Kontak</span> <b>{tenant.contact_name}</b></div>}</div>
+        {(() => { const t = seatText(seating.tenant.get(tenant.id)); return <div className={`rounded-lg border px-3 py-2 text-sm ${t ? 'border-gold-400 bg-gold-100/60' : 'border-dashed border-slate-300 text-slate-500'}`}><span className="text-slate-500">Tempat duduk</span> <b className="text-base">{t || 'Belum dialokasikan'}</b></div> })()}
         {already && <Alert tone="warning">Tenant ini <b>sudah check-in</b> pada {fmtDateTime(data.attendance!.checked_in_at)}{data.attendance!.checked_in_by_name && <> oleh {data.attendance!.checked_in_by_name}</>} ({data.attendance!.representative_count + data.attendance!.adjusted} orang tercatat). Scan ulang tidak membuat check-in baru; Anda hanya dapat memperbarui data, dan setiap perubahan tercatat.</Alert>}
 
         <div>

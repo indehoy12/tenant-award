@@ -15,7 +15,7 @@ export default (req: Request) => guard(async () => {
   const [t, att, ev] = await Promise.all([db.collection('tenants').doc(inv.tenant_id).get(), db.collection('attendance').doc(inv.tenant_id).get(), getEvent(db)])
   const td = t.data(); if (!td) return json({ error: 'Undangan tidak ditemukan.' }, 404)
   return json({
-    active: !!inv.is_active && !td.deleted_at, code: inv.invitation_code, company_name: td.company_name, contact_name: td.contact_name ?? null,
+    active: !!inv.is_active && !td.deleted_at, code: inv.invitation_code, company_name: td.company_name, contact_name: td.contact_name ?? null, position: td.position ?? null,
     checked_in_at: att.data()?.checked_in_at || null,
     event: ev && { event_name: ev.event_name, description: ev.description, event_date: ev.event_date, start_time: ev.start_time, end_time: ev.end_time,
       venue_name: ev.venue_name, venue_address: ev.venue_address, google_maps_url: ev.google_maps_url, logo_url: ev.logo_url, banner_url: ev.banner_url, subtitle: ev.subtitle, programme: ev.programme },

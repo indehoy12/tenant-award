@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, Mail, MailX, MessageCircle, AlertOctagon, UserCheck, UserX, Users, UsersRound, CalendarDays, Clock, MapPin } from 'lucide-react'
-import { useOverview, useRecentActivity, useStats } from '../lib/data'
-import { useAuth } from '../lib/auth'
+import { Building2, Mail, MailX, UserCheck, UserX, Users, CalendarDays, Clock, MapPin, Armchair } from 'lucide-react'
+import { useOverview, useStats } from '../lib/data'
+import { useSeating } from '../lib/seating'
 import { useEvent } from '../lib/event'
-import { fmtDate, fmtShort, hhmm, num } from '../lib/utils'
+import { fmtDate, hhmm, num } from '../lib/utils'
 import { Alert, EmptyState, PageHeader, Section, Skeleton, StatCard } from '../components/ui'
 
 const TZ = 'Asia/Jakarta'
@@ -32,11 +32,10 @@ const Group = ({ title, children, cols = 'lg:grid-cols-4' }: { title: string; ch
 
 export default function Dashboard() {
   const st = useStats(), ov = useOverview(), { event: ev } = useEvent()
-  const act = useRecentActivity(ov.data), { role } = useAuth()
+  const seat = useSeating()
   const s = st.data, L = st.loading && !s
   const v = (x: number | null | undefined, suffix = '') => L ? <Skeleton className="mt-1 h-7 w-16" /> : `${num(x)}${suffix}`
   const cd = countdown(ev?.event_date)
-  const recent = act.items
   const waiting = (ov.data || []).filter(r => !r.checked_in)
   const hours = useMemo(() => {
     const m = new Map<string, number>()
@@ -44,7 +43,6 @@ export default function Dashboard() {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [ov.data])
   const maxH = Math.max(1, ...hours.map(h => h[1]))
-  const avg = s && s.tenants_present ? Math.round(s.representatives_present * 10 / s.tenants_present) / 10 : 0
 
   return (
     <>
@@ -67,20 +65,15 @@ export default function Dashboard() {
         <StatCard label="Total tenant" value={v(s?.total_tenants)} icon={<Building2 size={20} />} />
         <StatCard label="Undangan dibuat" value={v(s?.invitations_created)} icon={<Mail size={20} />} tone="blue" />
         <StatCard label="Belum punya undangan" value={v(s?.tenants_without_invitation)} icon={<MailX size={20} />} tone="amber" />
-        <StatCard label="Email diterima" value={v(s?.email_sent)} icon={<Mail size={20} />} tone="green" hint="Diterima penyedia, belum tentu dibaca" />
-        <StatCard label="WhatsApp diterima" value={v(s?.whatsapp_sent)} icon={<MessageCircle size={20} />} tone="green" />
-        <StatCard label="Gagal kirim" value={v(s?.invitations_failed)} icon={<AlertOctagon size={20} />} tone="red" />
       </Group>
 
-      <Group title="Kehadiran">
+      <Group title="Kehadiran" cols="lg:grid-cols-3">
         <StatCard label="Tenant sudah hadir" value={v(s?.tenants_present)} icon={<UserCheck size={20} />} tone="green" />
         <StatCard label="Tenant belum hadir" value={v(s?.tenants_absent)} icon={<UserX size={20} />} tone="amber" />
         <StatCard label="Orang hadir" value={v(s?.representatives_present)} icon={<Users size={20} />} />
-        <StatCard label="Rata-rata per tenant" value={L ? <Skeleton className="mt-1 h-7 w-16" /> : String(avg).replace('.', ',')} icon={<UsersRound size={20} />} tone="indigo" hint="Orang hadir per tenant yang check-in" />
       </Group>
 
-      {s && <div className="card mt-5 grid gap-5 p-4 sm:grid-cols-2">
-        <Progress label="Undangan terkirim" value={s.invitations_sent ?? 0} total={s.total_tenants} />
+      {s && <div className="card mt-5 grid gap-5 p-4">
         <Progress label="Kehadiran tenant" value={s.tenants_present} total={s.total_tenants} />
       </div>}
 
@@ -98,10 +91,14 @@ export default function Dashboard() {
         </Section>
       </div>
 
-      <div className="mt-4"><Section title="Aktivitas terbaru" actions={role === 'superadmin' ? <Link to="/app/aktivitas/audit" className="text-xs font-medium text-brand-600 hover:underline">Lihat semua</Link> : undefined}>
-        {act.loading && !recent.length ? <div className="space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-5" />)}</div>
-          : !recent.length ? <EmptyState text="Belum ada aktivitas." />
-          : <ul className="divide-y divide-slate-100">{recent.map(a => <li key={a.id} className="flex items-baseline justify-between gap-2 py-2 text-sm"><span className="text-slate-700">{a.text}</span><span className="text-xs text-slate-400">{fmtShort(a.at)}</span></li>)}</ul>}
+      <div className="mt-4"><Section title="Ringkasan seating" actions={<Link to="/app/seating" className="text-xs font-medium text-brand-600 hover:underline">Lihat denah</Link>}>
+        {seat.loading ? <Skeleton className="h-16" /> : !seat.stats.tables ? <EmptyState text="Belum ada meja. Buat di menu Seating › Manajemen Meja." icon={<Armchair size={34} className="text-slate-300" />} />
+          : <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
+              {([['Meja', seat.stats.tables], ['Kursi', seat.stats.seats], ['Teralokasi', seat.stats.used], ['Kosong', seat.stats.free]] as [string, number][]).map(([l, n]) => <div key={l} className="rounded-lg bg-slate-50 p-3"><div className="text-2xl font-semibold">{num(n)}</div><div className="text-xs text-slate-500">{l}</div></div>)}
+            </div>
+            <Progress label="Okupansi kursi" value={seat.stats.used + seat.stats.reserved} total={seat.stats.seats} />
+          </div>}
       </Section></div>
     </>
   )
