@@ -11,7 +11,7 @@ export default (req: Request) => guard(async () => {
   if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
   const cfg = configError(); if (cfg) return cfg
   const b = await req.json().catch(() => ({})) as Record<string, unknown>
-  const need: Role[] = b.action === 'settings_update' ? ['superadmin'] : ['superadmin', 'admin']
+  const need: Role[] = ['superadmin']
   const c = await requireCaller(req, need); if (isResponse(c)) return c
 
   if (b.action === 'event_update') {

@@ -28,10 +28,10 @@ export const MENU: Group[] = [
     { label: 'Ringkasan Acara', to: '/app/laporan/ringkasan' }, { label: 'Data Seluruh Tenant', to: '/app/laporan/tenant' },
     { label: 'Detail Kehadiran Tenant', to: '/app/laporan/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/laporan/riwayat' },
     { label: 'Rekap Jumlah Perwakilan', to: '/app/laporan/rekap' }] },
-  { label: 'Manajemen Pengguna', icon: <Users size={18} />, roles: ADM, items: [
+  { label: 'Manajemen Pengguna', icon: <Users size={18} />, roles: SUP, items: [
     { label: 'Data Pengguna', to: '/app/pengguna' }, { label: 'Tambah Pengguna', to: '/app/pengguna/tambah' }, { label: 'Role dan Hak Akses', to: '/app/pengguna/role' }] },
-  { label: 'Aktivitas Sistem', icon: <ShieldCheck size={18} />, roles: ADM, items: [{ label: 'Audit Log', to: '/app/aktivitas/audit' }, { label: 'Aktivitas Pengguna', to: '/app/aktivitas/pengguna' }] },
-  { label: 'Pengaturan', icon: <Settings size={18} />, roles: ADM, items: [
+  { label: 'Aktivitas Sistem', icon: <ShieldCheck size={18} />, roles: SUP, items: [{ label: 'Audit Log', to: '/app/aktivitas/audit' }, { label: 'Aktivitas Pengguna', to: '/app/aktivitas/pengguna' }] },
+  { label: 'Pengaturan', icon: <Settings size={18} />, roles: SUP, items: [
     { label: 'Pengaturan Acara', to: '/app/pengaturan/acara' }, { label: 'Pengaturan Email', to: '/app/pengaturan/email', roles: SUP },
     { label: 'Pengaturan WhatsApp', to: '/app/pengaturan/whatsapp', roles: SUP }, { label: 'Pengaturan Sistem', to: '/app/pengaturan/sistem', roles: SUP }] },
 ]

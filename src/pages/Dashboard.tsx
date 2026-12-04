@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { Building2, Mail, MailX, MessageCircle, AlertOctagon, UserCheck, UserX, Users, UsersRound, CalendarDays, Clock, MapPin } from 'lucide-react'
 import { useOverview, useRecentActivity, useStats } from '../lib/data'
+import { useAuth } from '../lib/auth'
 import { useEvent } from '../lib/event'
 import { fmtDate, fmtShort, hhmm, num } from '../lib/utils'
 import { Alert, EmptyState, PageHeader, Section, Skeleton, StatCard } from '../components/ui'
@@ -31,7 +32,7 @@ const Group = ({ title, children, cols = 'lg:grid-cols-4' }: { title: string; ch
 
 export default function Dashboard() {
   const st = useStats(), ov = useOverview(), { event: ev } = useEvent()
-  const act = useRecentActivity(ov.data)
+  const act = useRecentActivity(ov.data), { role } = useAuth()
   const s = st.data, L = st.loading && !s
   const v = (x: number | null | undefined, suffix = '') => L ? <Skeleton className="mt-1 h-7 w-16" /> : `${num(x)}${suffix}`
   const cd = countdown(ev?.event_date)
@@ -97,7 +98,7 @@ export default function Dashboard() {
         </Section>
       </div>
 
-      <div className="mt-4"><Section title="Aktivitas terbaru" actions={<Link to="/app/aktivitas/audit" className="text-xs font-medium text-brand-600 hover:underline">Lihat semua</Link>}>
+      <div className="mt-4"><Section title="Aktivitas terbaru" actions={role === 'superadmin' ? <Link to="/app/aktivitas/audit" className="text-xs font-medium text-brand-600 hover:underline">Lihat semua</Link> : undefined}>
         {act.loading && !recent.length ? <div className="space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-5" />)}</div>
           : !recent.length ? <EmptyState text="Belum ada aktivitas." />
           : <ul className="divide-y divide-slate-100">{recent.map(a => <li key={a.id} className="flex items-baseline justify-between gap-2 py-2 text-sm"><span className="text-slate-700">{a.text}</span><span className="text-xs text-slate-400">{fmtShort(a.at)}</span></li>)}</ul>}

@@ -6,7 +6,7 @@ export default (req: Request) => guard(async () => {
   if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
   const cfg = configError(); if (cfg) return cfg
   const b = await req.json().catch(() => ({})) as { action?: string; limit?: number; log?: string; module?: string; description?: string; data?: unknown }
-  const c = await requireCaller(req, b.action === 'log' ? ['superadmin', 'admin', 'petugas'] : ['superadmin', 'admin']); if (isResponse(c)) return c
+  const c = await requireCaller(req, b.action === 'log' ? ['superadmin', 'admin', 'petugas'] : ['superadmin']); if (isResponse(c)) return c
   if (b.action === 'log') {
     await audit(c, String(b.log || '').slice(0, 60) || 'aktivitas', String(b.module || 'umum').slice(0, 60), String(b.description || '').slice(0, 500), { new: b.data })
     return json({ ok: true })

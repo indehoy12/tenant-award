@@ -10,7 +10,7 @@ const tempPassword = () => randomBytes(12).toString('base64url').slice(0, 14) + 
 export default (req: Request) => guard(async () => {
   if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
   const cfg = configError(); if (cfg) return cfg
-  const c = await requireCaller(req, ['superadmin', 'admin']); if (isResponse(c)) return c
+  const c = await requireCaller(req, ['superadmin']); if (isResponse(c)) return c
   const b = await req.json().catch(() => ({})) as { action?: string; id?: string; full_name?: string; email?: string; password?: string; role?: Role; is_active?: boolean }
   const isSuper = c.profile.role === 'superadmin', users = c.db.collection('users')
 

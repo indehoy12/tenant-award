@@ -58,11 +58,11 @@ export default function App() {
           <Route path="registrasi/kehadiran" element={G(ALL, <Attendance />)} />
           <Route path="registrasi/riwayat" element={G(ALL, <CheckinHistory />)} />
           <Route path="laporan/:type" element={G(ADM, <Reports />)} />
-          <Route path="pengguna" element={G(ADM, <Users />)} />
-          <Route path="pengguna/tambah" element={G(ADM, <Users openAdd />)} />
-          <Route path="pengguna/role" element={G(ADM, <Roles />)} />
-          <Route path="aktivitas/:mode" element={G(ADM, <ActivityPage />)} />
-          <Route path="pengaturan/acara" element={G(ADM, <SettingsPage tab="acara" />)} />
+          <Route path="pengguna" element={G(SUP, <Users />)} />
+          <Route path="pengguna/tambah" element={G(SUP, <Users openAdd />)} />
+          <Route path="pengguna/role" element={G(SUP, <Roles />)} />
+          <Route path="aktivitas/:mode" element={G(SUP, <ActivityPage />)} />
+          <Route path="pengaturan/acara" element={G(SUP, <SettingsPage tab="acara" />)} />
           <Route path="pengaturan/email" element={G(SUP, <SettingsPage tab="email" />)} />
           <Route path="pengaturan/whatsapp" element={G(SUP, <SettingsPage tab="whatsapp" />)} />
           <Route path="pengaturan/sistem" element={G(SUP, <SettingsPage tab="sistem" />)} />
