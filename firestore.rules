@@ -1,0 +1,30 @@
+rules_version = '2';
+// Browser hanya boleh MEMBACA. Semua penulisan (tenant, perwakilan, check-in, undangan, pengaturan, akun, audit log)
+// dilakukan oleh Netlify Functions dengan Firebase Admin, yang melewati aturan ini setelah memeriksa role di server.
+// Koleksi tanpa aturan di bawah ini (activity_logs, import_logs, tokens) tertutup sepenuhnya untuk browser.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function staff() { return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && me().is_active == true; }
+    function admin() { return staff() && me().role in ['superadmin', 'admin']; }
+
+    // profil: pengguna membaca profilnya sendiri (untuk mengetahui role); admin membaca semua
+    match /users/{u} {
+      allow get: if request.auth != null && (request.auth.uid == u || admin());
+      allow list: if admin();
+    }
+    match /event/{id} { allow read: if staff(); }
+    match /settings/{id} { allow read: if staff(); }
+
+    // data kontak tenant dan undangan hanya untuk admin; Petugas memakai `overview` (tanpa email/WhatsApp tenant)
+    match /tenants/{id} { allow read: if admin(); }
+    match /invitations/{id} { allow read: if admin(); }
+    match /distribution_logs/{id} { allow read: if admin(); }
+
+    match /representatives/{id} { allow read: if staff(); }
+    match /attendance/{id} { allow read: if staff(); }
+    match /overview/{id} { allow read: if staff(); }
+    match /checkin_logs/{id} { allow read: if staff(); }
+    match /rep_logs/{id} { allow read: if staff(); }
+  }
+}

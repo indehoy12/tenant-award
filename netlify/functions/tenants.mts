@@ -1,0 +1,162 @@
+// Data tenant dan perwakilan (admin). Semua perubahan dicatat ke audit log / riwayat perwakilan di sini (pengganti pemicu SQL).
+// Aksi: create | update | delete | rep_add | rep_rename | rep_status | rep_delete | import_chunk | import_log
+import { randomUUID } from 'node:crypto'
+import { json, configError, requireCaller, isResponse, auditRow, auditData, audit, nowIso, guard, HttpError, BatchWriter, type Caller } from '../lib/common.mts'
+import { overviewDoc, syncTenant, type RepDoc } from '../lib/overview.mts'
+import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
+
+const ID_RE = /^[0-9a-f-]{36}$/i
+const STATUS = ['terdaftar', 'hadir', 'tidak_hadir', 'digantikan']
+const str = (v: unknown, max: number) => { const s = String(v ?? '').trim().slice(0, max); return s || null }
+const nameKey = (n: string) => n.trim().toLowerCase()
+
+interface Clean { company_name: string; contact_name: string | null; company_email: string | null; whatsapp_number: string | null; company_address: string | null; notes: string | null }
+/** Validasi + rapikan isian tenant (sama dengan aturan CHECK pada skema SQL lama). Mengembalikan galat berupa teks. */
+function clean(raw: Record<string, unknown>): Clean | string {
+  const company_name = str(raw.company_name, 200); if (!company_name) return 'Nama tenant wajib diisi.'
+  const company_email = str(raw.company_email, 200); if (company_email && !isEmail(company_email)) return 'Format email tidak valid.'
+  const wa = str(raw.whatsapp_number, 30), whatsapp_number = wa ? normalizePhone(wa) : null; if (whatsapp_number && !isPhone(whatsapp_number)) return 'Nomor WhatsApp bukan nomor HP valid (08… atau 628…).'
+  return { company_name, contact_name: str(raw.contact_name, 200), company_email, whatsapp_number, company_address: str(raw.company_address, 500), notes: str(raw.notes, 2000) }
+}
+
+export default (req: Request) => guard(async () => {
+  if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
+  const cfg = configError(); if (cfg) return cfg
+  const c = await requireCaller(req, ['superadmin', 'admin']); if (isResponse(c)) return c
+  const b = await req.json().catch(() => ({})) as Record<string, unknown>
+  switch (b.action) {
+    case 'create': return create(c, b)
+    case 'update': return update(c, b)
+    case 'delete': return remove(c, b)
+    case 'rep_add': case 'rep_rename': case 'rep_status': case 'rep_delete': return rep(c, b)
+    case 'import_chunk': return importChunk(c, b)
+    case 'import_log': return importLog(c, b)
+  }
+  return json({ error: 'Aksi tidak dikenal.' }, 400)
+})
+
+const DUP = 'Nama tenant sudah terdaftar. Gunakan nama lain atau edit tenant yang ada.'
+const repNames = (v: unknown) => (Array.isArray(v) ? v : []).map(x => String(x ?? '').trim().slice(0, 150)).filter(Boolean).slice(0, 50)
+
+async function create(c: Caller, b: Record<string, unknown>) {
+  const row = clean((b.row || {}) as Record<string, unknown>); if (typeof row === 'string') return json({ error: row }, 400)
+  const id = randomUUID(), ts = nowIso(), names = repNames(b.reps), db = c.db
+  const doc = { id, ...row, name_key: nameKey(row.company_name), created_at: ts, updated_at: ts, deleted_at: null }
+  await db.runTransaction(async tx => {
+    const dup = await tx.get(db.collection('tenants').where('name_key', '==', doc.name_key))
+    if (dup.docs.some(d => !d.data().deleted_at)) throw new HttpError(DUP, 409)
+    tx.set(db.collection('tenants').doc(id), doc)
+  })
+  const w = new BatchWriter(db), reps: RepDoc[] = []
+  for (const n of names) {
+    const rid = randomUUID(), r: RepDoc = { id: rid, tenant_id: id, representative_name: n, attendance_status: 'terdaftar', created_at: ts, updated_at: ts, created_by: c.uid, updated_by: c.uid }
+    reps.push(r); await w.set(db.collection('representatives').doc(rid), { ...r })
+    await w.set(db.collection('rep_logs').doc(), { tenant_id: id, representative_id: rid, activity_type: 'tambah', old_name: null, new_name: n, old_status: null, new_status: 'terdaftar', reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
+  }
+  await w.set(db.collection('overview').doc(id), overviewDoc(id, doc, null, null, reps))
+  await w.flush()
+  await auditRow(c, 'tenant', 'tenants', 'insert', null, { ...row, perwakilan: names.length ? names : undefined })
+  return json({ ok: true, id })
+}
+
+async function update(c: Caller, b: Record<string, unknown>) {
+  const id = String(b.id || ''); if (!ID_RE.test(id)) return json({ error: 'Tenant tidak valid.' }, 400)
+  const row = clean((b.row || {}) as Record<string, unknown>); if (typeof row === 'string') return json({ error: row }, 400)
+  const db = c.db, ref = db.collection('tenants').doc(id)
+  const old = await db.runTransaction(async tx => {
+    const s = await tx.get(ref), o = s.data(); if (!o || o.deleted_at) throw new HttpError('Tenant tidak ditemukan.', 404)
+    const key = nameKey(row.company_name)
+    if (key !== o.name_key) { const dup = await tx.get(db.collection('tenants').where('name_key', '==', key)); if (dup.docs.some(d => d.id !== id && !d.data().deleted_at)) throw new HttpError(DUP, 409) }
+    tx.update(ref, { ...row, name_key: key, updated_at: nowIso() }); return o
+  })
+  await syncTenant(db, id)
+  const pick = (o: Record<string, unknown>) => Object.fromEntries(Object.keys(row).map(k => [k, o[k] ?? null]))
+  await auditRow(c, 'tenant', 'tenants', 'update', pick(old), pick(row as unknown as Record<string, unknown>))
+  return json({ ok: true })
+}
+
+/** Hapus = soft delete: undangan dinonaktifkan agar QR tidak bisa dipakai; riwayat check-in tetap ada. */
+async function remove(c: Caller, b: Record<string, unknown>) {
+  const id = String(b.id || ''); if (!ID_RE.test(id)) return json({ error: 'Tenant tidak valid.' }, 400)
+  const db = c.db, ref = db.collection('tenants').doc(id), s = await ref.get(), o = s.data()
+  if (!o || o.deleted_at) return json({ error: 'Tenant tidak ditemukan.' }, 404)
+  const ts = nowIso(), invs = await db.collection('invitations').where('tenant_id', '==', id).where('is_active', '==', true).get()
+  const w = new BatchWriter(db)
+  await w.update(ref, { deleted_at: ts, updated_at: ts })
+  for (const i of invs.docs) await w.update(i.ref, { is_active: false, updated_at: ts })
+  await w.flush(); await syncTenant(db, id)
+  await audit(c, 'delete', 'tenant', 'tenants delete', { old: { company_name: o.company_name, company_email: o.company_email ?? null, whatsapp_number: o.whatsapp_number ?? null }, new: { deleted_at: ts } })
+  return json({ ok: true })
+}
+
+async function rep(c: Caller, b: Record<string, unknown>) {
+  const db = c.db, ts = nowIso(), logBase = { reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts }
+  const log = (tenant_id: string, rid: string, activity_type: string, p: Record<string, unknown>) =>
+    db.collection('rep_logs').add({ tenant_id, representative_id: rid, activity_type, old_name: null, new_name: null, old_status: null, new_status: null, ...logBase, ...p })
+  if (b.action === 'rep_add') {
+    const tid = String(b.tenant_id || ''), name = str(b.name, 150)
+    if (!ID_RE.test(tid) || !name) return json({ error: 'Nama perwakilan wajib diisi.' }, 400)
+    const t = (await db.collection('tenants').doc(tid).get()).data(); if (!t || t.deleted_at) return json({ error: 'Tenant tidak ditemukan.' }, 404)
+    const id = randomUUID(), r = { id, tenant_id: tid, representative_name: name, attendance_status: 'terdaftar', created_at: ts, updated_at: ts, created_by: c.uid, updated_by: c.uid }
+    await db.collection('representatives').doc(id).set(r)
+    await log(tid, id, 'tambah', { new_name: name, new_status: 'terdaftar' }); await syncTenant(db, tid)
+    await auditRow(c, 'perwakilan', 'tenant_representatives', 'insert', null, r)
+    return json({ ok: true, id })
+  }
+  const id = String(b.id || ''); if (!ID_RE.test(id)) return json({ error: 'Perwakilan tidak valid.' }, 400)
+  const ref = db.collection('representatives').doc(id), o = (await ref.get()).data() as RepDoc | undefined
+  if (!o) return json({ error: 'Perwakilan tidak ditemukan.' }, 404)
+  if (b.action === 'rep_delete') {
+    await ref.delete(); await log(o.tenant_id, id, 'hapus', { old_name: o.representative_name, old_status: o.attendance_status })
+    await syncTenant(db, o.tenant_id); await auditRow(c, 'perwakilan', 'tenant_representatives', 'delete', o, null)
+    return json({ ok: true })
+  }
+  const patch: Partial<RepDoc> = {}
+  if (b.action === 'rep_rename') { const n = str(b.name, 150); if (!n) return json({ error: 'Nama perwakilan tidak boleh kosong.' }, 400); patch.representative_name = n }
+  if (b.action === 'rep_status') { const s = String(b.status || ''); if (!STATUS.includes(s)) return json({ error: 'Status perwakilan tidak valid.' }, 400); patch.attendance_status = s }
+  const nw = { ...o, ...patch, updated_by: c.uid, updated_at: ts }
+  await ref.update({ ...patch, updated_by: c.uid, updated_at: ts })
+  if (patch.representative_name && patch.representative_name !== o.representative_name) await log(o.tenant_id, id, 'ganti_nama', { old_name: o.representative_name, new_name: nw.representative_name, old_status: o.attendance_status, new_status: nw.attendance_status })
+  else if (patch.attendance_status && patch.attendance_status !== o.attendance_status) await log(o.tenant_id, id, nw.attendance_status === 'digantikan' ? 'digantikan' : 'ubah_status', { old_name: o.representative_name, new_name: nw.representative_name, old_status: o.attendance_status, new_status: nw.attendance_status })
+  await syncTenant(db, o.tenant_id); await auditRow(c, 'perwakilan', 'tenant_representatives', 'update', o, nw)
+  return json({ ok: true })
+}
+
+interface ImpRow { line?: number; company?: string; contact?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[] }
+/** Import bertahap (maks. 25 baris per panggilan; browser memanggil berulang). Baris bermasalah dikembalikan beserta alasannya.
+ *  Duplikat dicek dengan query `name_key in (...)` (maks. 30 nilai), BUKAN membaca seluruh koleksi tenant di setiap panggilan. */
+async function importChunk(c: Caller, b: Record<string, unknown>) {
+  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 25) as ImpRow[]
+  if (!rows.length) return json({ ok: 0, failed: [] })
+  const db = c.db, ts = nowIso(), w = new BatchWriter(db)
+  const keys = [...new Set(rows.map(r => str(r.company, 200)).filter((x): x is string => !!x).map(nameKey))], have = new Set<string>()
+  if (keys.length) for (const d of (await db.collection('tenants').where('name_key', 'in', keys).get()).docs) if (!d.data().deleted_at) have.add(d.data().name_key as string)
+  let ok = 0; const failed: { line: number; name: string; reason: string }[] = []
+  for (const r of rows) {
+    const line = Number(r.line) || 0, row = clean({ company_name: r.company, contact_name: r.contact, company_email: r.email, whatsapp_number: r.wa, company_address: r.address, notes: r.notes })
+    if (typeof row === 'string') { failed.push({ line, name: String(r.company || ''), reason: row }); continue }
+    const key = nameKey(row.company_name); if (have.has(key)) { failed.push({ line, name: row.company_name, reason: 'Duplikat' }); continue }
+    have.add(key)
+    const id = randomUUID(), names = repNames(r.reps), doc = { id, ...row, name_key: key, created_at: ts, updated_at: ts, deleted_at: null }, reps: RepDoc[] = []
+    await w.set(db.collection('tenants').doc(id), doc)
+    for (const n of names) {
+      const rid = randomUUID(), rd: RepDoc = { id: rid, tenant_id: id, representative_name: n, attendance_status: 'terdaftar', created_at: ts, updated_at: ts, created_by: c.uid, updated_by: c.uid }
+      reps.push(rd); await w.set(db.collection('representatives').doc(rid), { ...rd })
+      await w.set(db.collection('rep_logs').doc(), { tenant_id: id, representative_id: rid, activity_type: 'tambah', old_name: null, new_name: n, old_status: null, new_status: 'terdaftar', reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
+    }
+    await w.set(db.collection('overview').doc(id), overviewDoc(id, doc, null, null, reps))
+    await w.set(db.collection('activity_logs').doc(), auditData(c, 'insert', 'tenant', 'tenants insert', { new: { ...row, perwakilan: names.length ? names : undefined } }))
+    ok++
+  }
+  await w.flush()
+  return json({ ok, failed })
+}
+
+async function importLog(c: Caller, b: Record<string, unknown>) {
+  const n = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0))
+  const details = (Array.isArray(b.details) ? b.details : []).slice(0, 200).map(d => { const x = d as Record<string, unknown>; return { line: n(x.line), name: String(x.name ?? '').slice(0, 200), reason: String(x.reason ?? '').slice(0, 200) } })
+  const rec = { file_name: str(b.file, 200), total_rows: n(b.total), success_rows: n(b.success), failed_rows: n(b.failed), error_details: details, imported_by: c.uid, created_at: nowIso() }
+  await c.db.collection('import_logs').add(rec)
+  await audit(c, 'import_tenant', 'tenant', `Import tenant dari ${rec.file_name || 'file'}: ${rec.success_rows} berhasil, ${rec.failed_rows} gagal`, { new: { total: rec.total_rows, berhasil: rec.success_rows, gagal: rec.failed_rows } })
+  return json({ ok: true })
+}

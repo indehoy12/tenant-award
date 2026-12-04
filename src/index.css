@@ -1,0 +1,37 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { font-family: Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif; }
+}
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply bg-brand-600 text-white hover:bg-brand-700; }
+  .btn-secondary { @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-50; }
+  .btn-danger { @apply bg-rose-600 text-white hover:bg-rose-700; }
+  .btn-success { @apply bg-emerald-600 text-white hover:bg-emerald-700; }
+  .btn-ghost { @apply text-slate-600 hover:bg-slate-100; }
+  .btn-sm { @apply px-2.5 py-1.5 text-xs; }
+  .input { @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-slate-100; }
+  .label { @apply mb-1 block text-sm font-medium text-slate-700; }
+  .card { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
+  .th { @apply whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
+  .td { @apply px-3 py-2.5 text-sm align-middle; }
+}
+@keyframes pop { from { transform: scale(.96); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+.pop { animation: pop .12s ease-out; }
+@keyframes toastin { from { transform: translateY(10px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
+.toast-in { animation: toastin .16s ease-out; }
+@keyframes fadein { from { opacity: 0 } to { opacity: 1 } }
+.fade-in { animation: fadein .12s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pop, .toast-in, .fade-in { animation: none; } }
+@keyframes shimmer { 0% { background-position: -400px 0 } 100% { background-position: 400px 0 } }
+.skel { background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 37%, #e2e8f0 63%); background-size: 800px 100%; animation: shimmer 1.4s infinite linear; border-radius: 6px; }
+/* Tipografi & warna mengikuti undangan: judul serif emas di atas navy */
+.gold-text { background: linear-gradient(180deg, #f3dc9a 0%, #d9a94a 55%, #b8822a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.gold-rule { height: 2px; width: 84px; margin-inline: auto; background: linear-gradient(90deg, transparent, #d9a94a, transparent); }
+.invite-bg { background-color: #03194a; background-image: linear-gradient(to bottom, #03194a 0%, #03194a 50%, rgba(3,25,74,0) 80%), url('/brand/scene.jpg'); background-size: 100% 100%, cover; background-position: center, center bottom; background-repeat: no-repeat; }
+.scene-fade { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40%); mask-image: linear-gradient(to bottom, transparent, #000 40%); }
+@media print { aside, header { display: none !important; } }

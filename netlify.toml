@@ -1,0 +1,33 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # Kunci web Firebase memang publik (tertanam di JavaScript); jangan dianggap bocor oleh pemindai rahasia Netlify.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_FB_API_KEY,VITE_FB_AUTH_DOMAIN,VITE_FB_PROJECT_ID,VITE_FB_APP_ID,FB_PROJECT_ID"
+
+[functions]
+  node_bundler = "esbuild"
+  # firebase-admin dipasang sebagai modul eksternal (menghindari masalah bundling modul gRPC/Google)
+  external_node_modules = ["firebase-admin"]
+
+# Halaman SPA (React Router). Fungsi di /.netlify/functions/* tetap dilayani lebih dulu.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    # Izinkan kamera untuk halaman sendiri (scanner QR)
+    Permissions-Policy = "camera=(self)"

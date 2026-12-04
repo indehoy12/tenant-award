@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ImageUp, Plus, Trash2 } from 'lucide-react'
+import { callFn } from '../lib/api'
+import { useEvent } from '../lib/event'
+import { useQuery } from '../lib/hooks'
+import { useSettings } from '../lib/data'
+import type { Settings } from '../lib/settings'
+import { validEmail, validWa, waNumber } from '../lib/utils'
+import type { EventSettings, ProgrammeItem } from '../lib/types'
+import { Alert, Badge, Field, PageHeader, Section, useUI } from '../components/ui'
+
+type Tab = 'acara' | 'email' | 'whatsapp' | 'sistem'
+interface Integ { email: { configured: boolean; provider: string }; whatsapp: { configured: boolean; provider: string }; site_url: boolean; qr_secret: boolean }
+const TITLE: Record<Tab, string> = { acara: 'Pengaturan Acara', email: 'Pengaturan Email', whatsapp: 'Pengaturan WhatsApp', sistem: 'Pengaturan Sistem' }
+
+/** Gambar dikecilkan di browser lalu disimpan langsung pada dokumen acara (tanpa Firebase Storage, jadi tetap di paket gratis). */
+async function compress(f: File, kind: 'logo' | 'banner'): Promise<string> {
+  const bmp = await createImageBitmap(f), max = kind === 'logo' ? 480 : 1600, cap = 400_000
+  let scale = Math.min(1, max / Math.max(bmp.width, bmp.height)), q = 0.85
+  for (let i = 0; i < 8; i++) {
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * scale)); cv.height = Math.max(1, Math.round(bmp.height * scale))
+    const ctx = cv.getContext('2d')!; if (kind === 'banner') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height) }
+    ctx.drawImage(bmp, 0, 0, cv.width, cv.height)
+    const url = kind === 'logo' ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', q)
+    if (url.length <= cap) return url
+    scale *= 0.8; q = Math.max(0.5, q - 0.08)
+  }
+  throw new Error('Gambar terlalu besar atau terlalu rumit. Gunakan gambar yang lebih sederhana.')
+}
+function ImageField({ label, url, kind, maxMb, onChange }: { label: string; url: string | null; kind: 'logo' | 'banner'; maxMb: number; onChange: (u: string | null) => void }) {
+  const ui = useUI(), ref = useRef<HTMLInputElement>(null)
+  const pick = async (f: File) => {
+    if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) return void ui.error('Gunakan gambar PNG, JPG, atau WEBP.', 'Format tidak didukung')
+    if (f.size > maxMb * 1024 * 1024) return void ui.error(`Ukuran gambar maksimal ${maxMb} MB.`, 'File terlalu besar')
+    const u = await ui.run(() => compress(f, kind), { loading: 'Memproses gambar…' })
+    if (u) onChange(u)
+  }
+  return <div><span className="label">{label}</span>
+    <div className="flex items-center gap-3">{url ? <img src={url} alt={label} className="h-16 max-w-[160px] rounded-lg border border-slate-200 bg-slate-50 object-contain" /> : <div className="flex h-16 w-24 items-center justify-center rounded-lg border border-dashed border-slate-300 text-xs text-slate-400">Belum ada</div>}
+      <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = '' }} />
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => ref.current?.click()}><ImageUp size={14} /> {url ? 'Ganti' : 'Unggah'}</button>
+      {url && <button type="button" className="btn btn-ghost btn-sm text-rose-600" onClick={() => onChange(null)}>Hapus</button>}</div></div>
+}
+
+function ProgrammeEditor({ items, onChange }: { items: ProgrammeItem[]; onChange: (p: ProgrammeItem[]) => void }) {
+  const set = (i: number, p: Partial<ProgrammeItem>) => onChange(items.map((x, j) => j === i ? { ...x, ...p } : x))
+  const move = (i: number, d: -1 | 1) => { const n = [...items], j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; onChange(n) }
+  return <div><div className="mb-2 flex items-center justify-between"><span className="label !mb-0">Susunan acara (tampil di undangan digital)</span><button type="button" className="btn btn-secondary btn-sm" onClick={() => onChange([...items, { time: '', title: '' }])}><Plus size={14} /> Tambah sesi</button></div>
+    {!items.length && <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500">Belum ada susunan acara.</p>}
+    <ul className="space-y-2">{items.map((p, i) => <li key={i} className="grid gap-2 rounded-lg border border-slate-200 p-2.5 sm:grid-cols-[150px_1fr_auto]">
+      <input className="input" placeholder="5:30–6:30 PM" aria-label="Waktu sesi" value={p.time} onChange={e => set(i, { time: e.target.value })} />
+      <div className="space-y-1.5"><input className="input" placeholder="Judul sesi" aria-label="Judul sesi" value={p.title} onChange={e => set(i, { title: e.target.value })} /><input className="input" placeholder="Keterangan (opsional)" aria-label="Keterangan sesi" value={p.desc || ''} onChange={e => set(i, { desc: e.target.value })} />
+        <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={!!p.highlight} onChange={e => set(i, { highlight: e.target.checked })} /> Sorot sebagai sesi utama</label></div>
+      <div className="flex gap-1 sm:flex-col"><button type="button" className="btn btn-ghost btn-sm" aria-label="Naik" onClick={() => move(i, -1)}><ArrowUp size={14} /></button><button type="button" className="btn btn-ghost btn-sm" aria-label="Turun" onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
+        <button type="button" className="btn btn-ghost btn-sm text-rose-600" aria-label="Hapus sesi" onClick={() => onChange(items.filter((_, j) => j !== i))}><Trash2 size={14} /></button></div></li>)}</ul></div>
+}
+
+function EventForm() {
+  const ui = useUI(), { event, loaded } = useEvent(), [f, setF] = useState<EventSettings | null>(null)
+  useEffect(() => { if (event && !f) setF(event); else if (loaded && !event && !f) setF({ id: 'main', event_name: 'Tenant Award', description: null, event_date: null, start_time: null, end_time: null, venue_name: null, venue_address: null, google_maps_url: null, logo_url: null, banner_url: null, subtitle: null, programme: [] }) }, [event, loaded, f])
+  if (!f) return <p className="text-sm text-slate-500">Memuat…</p>
+  const set = <K extends keyof EventSettings>(k: K, v: EventSettings[K]) => setF(s => s && { ...s, [k]: v })
+  const t = (k: keyof EventSettings) => ({ value: (f[k] as string | null) ?? '', onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never) })
+  const save = async () => {
+    if (!f.event_name?.trim()) return void ui.error('Nama acara wajib diisi.')
+    if (f.google_maps_url && !/^https:\/\//.test(f.google_maps_url)) return void ui.error('URL Google Maps harus diawali https://', 'URL tidak valid')
+    if (f.start_time && f.end_time && f.end_time < f.start_time) return void ui.error('Waktu selesai tidak boleh lebih awal dari waktu mulai.')
+    if ((f.programme || []).some(p => !p.time.trim() || !p.title.trim())) return void ui.error('Setiap sesi susunan acara harus memiliki waktu dan judul.')
+    const { id: _id, ...rest } = f
+    const ok = await ui.run(async () => { await callFn('settings', { action: 'event_update', event: { ...rest, event_name: f.event_name.trim(), start_time: f.start_time || null, end_time: f.end_time || null } }); return true }, { loading: 'Menyimpan…', success: 'Pengaturan acara disimpan' })
+    void ok
+  }
+  return <div className="grid gap-4 sm:grid-cols-2">
+    <div className="sm:col-span-2"><Field label="Nama acara" htmlFor="en" required><input id="en" className="input" value={f.event_name} onChange={e => set('event_name', e.target.value)} /></Field></div>
+    <div className="sm:col-span-2"><Field label="Subjudul" htmlFor="esub" hint="Mis. Gala Dinner. Tampil di undangan, email, dan WhatsApp."><input id="esub" className="input" {...t('subtitle')} /></Field></div>
+    <div className="sm:col-span-2"><Field label="Deskripsi" htmlFor="ed"><textarea id="ed" rows={3} className="input" {...t('description')} /></Field></div>
+    <Field label="Tanggal acara" htmlFor="edt"><input id="edt" type="date" className="input" {...t('event_date')} /></Field>
+    <div className="grid grid-cols-2 gap-3"><Field label="Waktu acara mulai" htmlFor="est" hint="Ditulis di undangan sebagai &quot;Time: …&quot;."><input id="est" type="time" className="input" value={(f.start_time || '').slice(0, 5)} onChange={e => set('start_time', e.target.value || null)} /></Field>
+      <Field label="Waktu selesai" htmlFor="eet"><input id="eet" type="time" className="input" value={(f.end_time || '').slice(0, 5)} onChange={e => set('end_time', e.target.value || null)} /></Field></div>
+    <Field label="Nama lokasi" htmlFor="ev"><input id="ev" className="input" {...t('venue_name')} /></Field>
+    <Field label="URL Google Maps" htmlFor="em" hint="Diawali https://"><input id="em" type="url" className="input" {...t('google_maps_url')} /></Field>
+    <div className="sm:col-span-2"><Field label="Alamat lokasi" htmlFor="ea" hint="Setiap baris baru tampil sebagai baris terpisah di undangan."><textarea id="ea" rows={2} className="input" {...t('venue_address')} /></Field></div>
+    <div className="sm:col-span-2"><ProgrammeEditor items={f.programme || []} onChange={p => set('programme', p)} /></div>
+    <ImageField label="Logo acara (maks 2 MB)" url={f.logo_url} kind="logo" maxMb={2} onChange={u => set('logo_url', u)} />
+    <ImageField label="Banner acara (maks 4 MB)" url={f.banner_url} kind="banner" maxMb={4} onChange={u => set('banner_url', u)} />
+    <div className="sm:col-span-2 flex justify-end"><button className="btn btn-primary" onClick={() => void save()}>Simpan pengaturan acara</button></div>
+  </div>
+}
+
+function useSettingsSave() {
+  const ui = useUI(), q = useSettings()
+  const save = async (patch: Partial<Settings>) => { await ui.run(async () => { await callFn('settings', { action: 'settings_update', patch }); return true }, { loading: 'Menyimpan…', success: 'Pengaturan disimpan' }) }
+  return { s: q.data, save, loading: q.loading, error: q.error }
+}
+const Status = ({ ok, label }: { ok: boolean | undefined; label: string }) => ok === undefined ? <Badge>Memeriksa…</Badge> : <Badge tone={ok ? 'green' : 'red'}>{label}</Badge>
+const Env = ({ children }: { children: ReactNode }) => <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{children}</code>
+
+function EmailTab() {
+  const ui = useUI(), { s, save, error } = useSettingsSave(), inf = useQuery(() => callFn<Integ>('integration', undefined, 'GET'), [])
+  const [name, setName] = useState(''), [delay, setDelay] = useState(20), [to, setTo] = useState('')
+  useEffect(() => { if (s) { setName(s.mail_from_name); setDelay(s.mail_delay_seconds) } }, [s])
+  const test = async () => { if (!validEmail(to)) return void ui.error('Masukkan alamat email tujuan uji yang valid.'); await ui.run(() => callFn('integration', { action: 'test_email', to }), { loading: 'Mengirim email uji…', success: 'Email uji terkirim', successText: 'Periksa kotak masuk (dan folder spam) penerima.' }) }
+  return <div className="space-y-4">
+    {(error || inf.error) && <Alert tone="error">{error || inf.error}</Alert>}
+    <Section title="Status integrasi" actions={<Status ok={inf.data?.email.configured} label={inf.data?.email.configured ? 'Terkonfigurasi' : 'Belum dikonfigurasi'} />}>
+      <p className="text-sm text-slate-600">Email dikirim lewat <b>Gmail SMTP</b> (sama seperti sistem seminar). Kredensial disimpan sebagai environment variable server: <Env>GMAIL_USER</Env> dan <Env>GMAIL_APP_PASSWORD</Env> (Sandi Aplikasi 16 karakter). Nilainya tidak pernah ditampilkan di aplikasi.</p>
+      <p className="mt-2 text-xs text-slate-500">Gmail membatasi ±500 email/hari untuk akun biasa. Periksa kuota sebelum acara.</p></Section>
+    <Section title="Pengiriman"><div className="grid gap-3 sm:grid-cols-2"><Field label="Nama pengirim" htmlFor="mn"><input id="mn" className="input" value={name} onChange={e => setName(e.target.value)} /></Field>
+      <Field label="Jeda antar email (detik)" htmlFor="md" hint="Untuk pengiriman massal."><input id="md" type="number" min={1} max={120} className="input" value={delay} onChange={e => setDelay(+e.target.value)} /></Field></div>
+      <div className="mt-3 flex justify-end"><button className="btn btn-primary" onClick={() => void save({ mail_from_name: name.trim() || 'Industropolis Batang Tenant Excellence Awards', mail_delay_seconds: Math.min(120, Math.max(1, delay || 20)) })}>Simpan</button></div></Section>
+    <Section title="Uji kirim email"><div className="flex flex-wrap gap-2"><input className="input max-w-xs" type="email" placeholder="email tujuan uji" aria-label="Email tujuan uji" value={to} onChange={e => setTo(e.target.value)} /><button className="btn btn-secondary" onClick={() => void test()}>Kirim email uji</button></div></Section>
+  </div>
+}
+
+function WaTab() {
+  const ui = useUI(), { s, save, error } = useSettingsSave(), inf = useQuery(() => callFn<Integ>('integration', undefined, 'GET'), [])
+  const [en, setEn] = useState(true), [img, setImg] = useState(true), [delay, setDelay] = useState(5), [num, setNum] = useState('')
+  useEffect(() => { if (s) { setEn(s.wa_enabled); setImg(s.wa_send_image); setDelay(s.wa_delay_seconds) } }, [s])
+  const test = async () => {
+    const n = waNumber(num); if (num && !validWa(n)) return void ui.error('Nomor uji tidak valid.')
+    const r = await ui.run(() => callFn<{ ok: boolean; status: string; sent: boolean }>('integration', { action: 'test_wa', number: num ? n : undefined }), { loading: 'Memeriksa Fonnte…' })
+    if (r) void ui.notify({ type: r.ok ? 'success' : 'warning', sticky: !r.ok, title: r.ok ? 'Fonnte terhubung' : 'Perangkat Fonnte belum terhubung', text: <>Status perangkat: <b>{r.status}</b>{r.sent ? '. Pesan uji dikirim.' : '.'}{!r.ok && ' Pastikan nomor WhatsApp sudah tersambung di dashboard Fonnte (status connect).'}</> })
+  }
+  return <div className="space-y-4">
+    {(error || inf.error) && <Alert tone="error">{error || inf.error}</Alert>}
+    <Section title="Status integrasi" actions={<Status ok={inf.data?.whatsapp.configured} label={inf.data?.whatsapp.configured ? 'Terkonfigurasi' : 'Belum dikonfigurasi'} />}>
+      <p className="text-sm text-slate-600">WhatsApp dikirim lewat <b>Fonnte</b> (sama seperti sistem seminar). Environment variable server: <Env>FONNTE_TOKEN</Env> (token perangkat dari fonnte.com). Nilainya tidak pernah ditampilkan di aplikasi.</p>
+      <div className="mt-3"><Alert tone="warning">Fonnte bukan API resmi WhatsApp Business Platform: ada risiko pembatasan akun. Kirim bertahap dengan jeda wajar, jangan sekaligus dari nomor yang baru dipakai, dan uji dulu ke 2–3 nomor panitia. Tenant dengan email valid hanya menerima pesan singkat yang mengarahkan ke emailnya; undangan lengkap dan QR ada di email.</Alert></div></Section>
+    <Section title="Pengiriman">
+      <div className="space-y-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={en} onChange={e => setEn(e.target.checked)} /> Aktifkan pengiriman WhatsApp via Fonnte</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={img} onChange={e => setImg(e.target.checked)} /> Kirim gambar QR Code untuk tenant tanpa email valid (jika gagal, otomatis dikirim teks + tautan). Fonnte hanya menerima gambar pada paket tertentu.</label>
+        <div className="max-w-xs"><Field label="Jeda antar pesan (detik)" htmlFor="wd" hint="Jeda wajar mengurangi risiko pembatasan akun."><input id="wd" type="number" min={1} max={120} className="input" value={delay} onChange={e => setDelay(+e.target.value)} /></Field></div></div>
+      <div className="mt-3 flex justify-end"><button className="btn btn-primary" onClick={() => void save({ wa_enabled: en, wa_send_image: img, wa_delay_seconds: Math.min(120, Math.max(1, delay || 5)) })}>Simpan</button></div></Section>
+    <Section title="Uji koneksi"><div className="flex flex-wrap gap-2"><input className="input max-w-xs" inputMode="tel" placeholder="Nomor uji (opsional, 08…)" aria-label="Nomor uji" value={num} onChange={e => setNum(e.target.value)} /><button className="btn btn-secondary" onClick={() => void test()}>Cek koneksi{num ? ' + kirim pesan uji' : ''}</button></div></Section>
+  </div>
+}
+
+function SystemTab() {
+  const { s, save, error } = useSettingsSave(), inf = useQuery(() => callFn<Integ>('integration', undefined, 'GET'), [])
+  const [usb, setUsb] = useState<'enter' | 'idle'>('enter')
+  useEffect(() => { if (s) setUsb(s.usb_scan_suffix) }, [s])
+  return <div className="space-y-4">
+    {(error || inf.error) && <Alert tone="error">{error || inf.error}</Alert>}
+    <Section title="Scanner USB"><Field label="Akhiran bawaan scanner" htmlFor="us" hint="Bawaan untuk perangkat baru. Petugas dapat mengubahnya per perangkat di halaman Scan QR.">
+      <select id="us" className="input max-w-sm" value={usb} onChange={e => setUsb(e.target.value as 'enter' | 'idle')}><option value="enter">Enter (paling umum)</option><option value="idle">Tanpa akhiran (deteksi jeda input)</option></select></Field>
+      <div className="mt-3 flex justify-end"><button className="btn btn-primary" onClick={() => void save({ usb_scan_suffix: usb })}>Simpan</button></div></Section>
+    <Section title="Konfigurasi server (hanya status)"><ul className="space-y-2 text-sm">
+      <li className="flex items-center justify-between"><span><Env>QR_SECRET</Env> — rahasia penurun token QR (jangan diganti setelah undangan dikirim)</span><Status ok={inf.data?.qr_secret} label={inf.data?.qr_secret ? 'Terisi' : 'Kosong'} /></li>
+      <li className="flex items-center justify-between"><span><Env>SITE_URL</Env> — alamat dasar untuk tautan undangan</span><Status ok={inf.data?.site_url} label={inf.data?.site_url ? 'Terisi' : 'Memakai alamat otomatis'} /></li>
+      <li className="flex items-center justify-between"><span>Email (Gmail SMTP)</span><Status ok={inf.data?.email.configured} label={inf.data?.email.configured ? 'Terkonfigurasi' : 'Belum'} /></li>
+      <li className="flex items-center justify-between"><span>WhatsApp (Fonnte)</span><Status ok={inf.data?.whatsapp.configured} label={inf.data?.whatsapp.configured ? 'Terkonfigurasi' : 'Belum'} /></li></ul>
+      <p className="mt-3 text-xs text-slate-500">Nilai rahasia hanya diubah di Netlify → Site configuration → Environment variables, lalu deploy ulang. Tidak ditampilkan di aplikasi.</p></Section>
+  </div>
+}
+
+export default function SettingsPage({ tab }: { tab: Tab }) {
+  return <>
+    <PageHeader title={TITLE[tab]} subtitle={tab === 'acara' ? 'Informasi ini dipakai pada undangan digital, email, WhatsApp, dan laporan.' : undefined} />
+    {tab === 'acara' ? <Section title="Informasi acara"><EventForm /></Section> : tab === 'email' ? <EmailTab /> : tab === 'whatsapp' ? <WaTab /> : <SystemTab />}
+  </>
+}
