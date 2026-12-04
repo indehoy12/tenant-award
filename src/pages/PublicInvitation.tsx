@@ -11,7 +11,7 @@ interface Inv { active: boolean; code: string; company_name: string; contact_nam
   event: { event_name: string; subtitle: string | null; description: string | null; event_date: string | null; start_time: string | null; end_time: string | null; venue_name: string | null; venue_address: string | null
     google_maps_url: string | null; logo_url: string | null; banner_url: string | null; programme: ProgrammeItem[] | null } | null }
 
-const Shell = ({ children }: { children: React.ReactNode }) => <div className="min-h-screen bg-brand-900 text-white"><div className="mx-auto max-w-md px-4 pt-6">{children}<img src="/brand/scene.jpg" alt="" className="scene-fade -mx-4 mt-8 block w-[calc(100%+2rem)] max-w-none" /></div></div>
+const Shell = ({ children }: { children: React.ReactNode }) => <div className="min-h-dvh bg-brand-900 pb-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] text-white"><div className="mx-auto max-w-md px-4 pt-6">{children}<img src="/brand/scene.jpg" alt="" className="scene-fade -mx-4 mt-8 block w-[calc(100%+2rem)] max-w-none" /></div></div>
 
 /** Undangan digital milik satu tenant. Tata letak mengikuti undangan resmi (Gala Dinner Invitation), berbahasa Inggris. */
 export default function PublicInvitation() {

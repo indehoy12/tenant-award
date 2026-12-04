@@ -18,7 +18,7 @@ export default function Login() {
     nav('/', { replace: true })
   }
   return (
-    <div className="flex min-h-screen bg-brand-900 flex-col items-center justify-center gap-5 p-4">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-brand-900 p-4 pb-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))]">
       <Logos className="w-full max-w-sm" />
       <div className="text-center text-white">
         <Trophy className="mx-auto h-20 w-20" />

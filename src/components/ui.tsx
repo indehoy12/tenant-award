@@ -36,15 +36,15 @@ export function Modal({ title, onClose, children, footer, size = 'md', persisten
   }, [persistent])
   const w = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }[size]
   return (
-    <div className="fade-in fixed inset-0 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" style={{ zIndex: z }}
+    <div className="fade-in fixed inset-0 flex items-end justify-center bg-slate-900/40 p-2 sm:items-center sm:p-4" style={{ zIndex: z, paddingBottom: 'calc(var(--badge-h) + env(safe-area-inset-bottom, 0px) + 0.5rem)' }}   /* sisakan ruang di bawah agar tidak tertutup badge \"Powered by Netlify\" */
       onMouseDown={e => { if (e.target === e.currentTarget && !persistent) closeRef.current() }}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" className={cn('pop flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-2xl', w)}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" style={{ maxHeight: 'calc(100dvh - var(--badge-h) - env(safe-area-inset-bottom, 0px) - 1.5rem)' }} className={cn('pop flex w-full flex-col rounded-2xl bg-white shadow-xl outline-none', w)}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
           <h2 className="text-base font-semibold text-slate-900">{title}</h2>
           <button className="btn btn-ghost -mr-2 -mt-1 !p-1.5" aria-label="Tutup" onClick={() => closeRef.current()}><X size={18} /></button>
         </div>
         <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 sm:rounded-b-2xl">{footer}</div>}
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 rounded-b-2xl">{footer}</div>}
       </div>
     </div>
   )
@@ -156,7 +156,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
         </Modal>
       )}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[95] flex flex-col items-center gap-2 p-3 sm:inset-x-auto sm:right-0 sm:items-end sm:p-4" aria-live="polite">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] z-[95] flex flex-col items-center gap-2 p-3 sm:inset-x-auto sm:right-0 sm:items-end sm:p-4" aria-live="polite">
           {toasts.map(t => <Toast key={t.id} t={t} onClose={() => dismiss(t.id)} />)}
         </div>
       )}
