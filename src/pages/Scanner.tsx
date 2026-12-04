@@ -104,11 +104,12 @@ export default function Scanner() {
   const [cams, setCams] = useState<CameraDevice[]>([]), [camId, setCamId] = useState(localStorage.getItem('camId') || ''), [scanning, setScanning] = useState(false), [camErr, setCamErr] = useState('')
   const qr = useRef<Html5Qrcode | null>(null)
   const stopCam = useCallback(async () => { const s = qr.current; qr.current = null; if (s) { try { if (s.isScanning) await s.stop(); s.clear() } catch { /* sudah berhenti */ } } setScanning(false) }, [])
-  const startCam = async () => {
+  const startCam = async (id?: string) => {
+    const dev = id ?? camId
     setCamErr(''); await stopCam()
     try {
       const { Html5Qrcode } = await import('html5-qrcode'), s = new Html5Qrcode('qr-region', { verbose: false }); qr.current = s
-      await s.start(camId ? { deviceId: { exact: camId } } : { facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => { const m = Math.floor(Math.min(w, h) * 0.75); return { width: m, height: m } } }, txt => { void process(txt, 'camera') }, () => {})
+      await s.start(dev ? { deviceId: { exact: dev } } : { facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => { const m = Math.floor(Math.min(w, h) * 0.75); return { width: m, height: m } } }, txt => { void process(txt, 'camera') }, () => {})
       setScanning(true)
     } catch (e) {
       qr.current = null; const n = (e as { name?: string }).name || '', t = String(e)
@@ -119,12 +120,15 @@ export default function Scanner() {
     }
   }
   useEffect(() => {
+    let cancelled = false
     if (mode !== 'camera') { void stopCam(); return }
     import('html5-qrcode').then(m => m.Html5Qrcode.getCameras()).then(list => {
       setCams(list)
-      if (list.length && !list.some(c => c.id === camId)) { const back = list.find(c => /back|rear|environment|belakang/i.test(c.label)) || list[list.length - 1]; setCamId(back.id) }   // kamera belakang diprioritaskan
+      let pick = camId
+      if (list.length && !list.some(c => c.id === camId)) { const back = list.find(c => /back|rear|environment|belakang/i.test(c.label)) || list[list.length - 1]; pick = back.id; setCamId(back.id) }   // kamera belakang diprioritaskan
+      if (list.length && !cancelled) void startCam(pick)   // kamera langsung menyala saat halaman dibuka
     }).catch(() => setCamErr('Izin kamera diperlukan untuk memindai. Klik "Mulai scan" dan izinkan akses kamera, atau pakai mode Scanner USB.'))
-    return () => { void stopCam() }
+    return () => { cancelled = true; void stopCam() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
   useEffect(() => () => { void stopCam() }, [stopCam])
