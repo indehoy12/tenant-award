@@ -12,7 +12,7 @@ const InvitationList = lazy(() => import('./pages/InvitationList')), GenerateQR 
 const RegDashboard = lazy(() => import('./pages/RegDashboard')), Scanner = lazy(() => import('./pages/Scanner')), Attendance = lazy(() => import('./pages/Attendance')), CheckinHistory = lazy(() => import('./pages/CheckinHistory'))
 const Reports = lazy(() => import('./pages/Reports')), Users = lazy(() => import('./pages/Users')), Roles = lazy(() => import('./pages/Roles')), ActivityPage = lazy(() => import('./pages/ActivityPage'))
 const Seating = lazy(() => import('./pages/Seating'))
-const SettingsPage = lazy(() => import('./pages/SettingsPage')), PublicInvitation = lazy(() => import('./pages/PublicInvitation'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 // Halaman dimuat di latar belakang setelah login (bertahap, tidak mengganggu), jadi berpindah menu tidak menunggu unduhan.
 const PREFETCH = {
@@ -43,7 +43,6 @@ export default function App() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/undangan/:token" element={<PublicInvitation />} />
         <Route path="/login" element={missing ? cfgMissing : <Login />} />
         <Route path="/app" element={missing ? cfgMissing : loading ? <Loading /> : profile ? <Layout /> : <Navigate to="/login" replace />}>
           <Route index element={<Navigate to={home} replace />} />

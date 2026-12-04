@@ -1,17 +1,10 @@
-import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-import App from './App'
-import { AuthProvider } from './lib/auth'
-import { EventProvider } from './lib/event'
-import { UIProvider } from './components/ui'
-import { ErrorBoundary } from './components/ErrorBoundary'
 import './index.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
-      <UIProvider><AuthProvider><EventProvider><ErrorBoundary><App /></ErrorBoundary></EventProvider></AuthProvider></UIProvider>
-    </BrowserRouter>
-  </StrictMode>,
-)
+// Halaman undangan tamu dimuat ringan: tanpa Firebase, Auth, atau kode dashboard (jauh lebih cepat di HP/jaringan lambat).
+const root = createRoot(document.getElementById('root')!)
+if (/^\/undangan\/[^/]+\/?$/.test(location.pathname)) {
+  void import('./PublicApp').then(m => root.render(<m.default />))
+} else {
+  void import('./AdminApp').then(m => root.render(<m.default />))
+}
