@@ -36,7 +36,7 @@ export default function App() {
     return () => ids.forEach(window.clearTimeout)
   }, [role])
   const missing = !firebaseReady   // halaman undangan publik tidak memakai Firebase di browser, jadi tetap bisa dibuka
-  const cfgMissing = <div className="flex min-h-dvh items-center justify-center p-6"><div className="card max-w-md p-6 text-sm"><h1 className="mb-2 text-lg font-semibold">Konfigurasi belum lengkap</h1>
+  const cfgMissing = <div className="flex min-h-screen items-center justify-center p-6"><div className="card max-w-md p-6 text-sm"><h1 className="mb-2 text-lg font-semibold">Konfigurasi belum lengkap</h1>
     <p>Isi <code>VITE_FB_API_KEY</code>, <code>VITE_FB_AUTH_DOMAIN</code>, <code>VITE_FB_PROJECT_ID</code>, dan <code>VITE_FB_APP_ID</code> (file <code>.env</code> atau Environment variables Netlify), lalu build ulang.</p></div></div>
   const home = role === 'petugas' ? '/app/registrasi' : '/app/dashboard'
   return (

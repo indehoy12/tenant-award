@@ -4,13 +4,11 @@ import { callFn } from '../lib/api'
 import { useOverview, useSettings } from '../lib/data'
 import { useKeepAwake, useKeepWarm } from '../lib/hooks'
 import { loadTenant, matchScan } from '../lib/scan'
-import { cn, fmtDateTime, fmtTime, wait } from '../lib/utils'
+import { cn, fmtTime, wait } from '../lib/utils'
 import { parseScanInput } from '../../shared/codes'
 import type { LookupResult } from '../lib/types'
-import { playBeep, playError, playSuccess } from '../lib/sound'
-import { ResultFlash, type Flash } from '../components/ResultFlash'
 import { CheckinDialog, lookupTenant, type SavePayload } from '../components/CheckinDialog'
-import { Alert, Badge, PageHeader, Section, Spinner } from '../components/ui'
+import { Alert, Badge, PageHeader, Section, Spinner, useUI } from '../components/ui'
 
 type Mode = 'camera' | 'usb'
 interface Msg { tone: 'error' | 'warning' | 'success' | 'info'; text: string }
@@ -19,7 +17,7 @@ interface Hist { t: number; text: string; tone: Msg['tone'] }
 interface Job { id: number; tenantId: string; name: string; payload: SavePayload; wasNew: boolean; state: 'saving' | 'fail'; err?: string }
 
 export default function Scanner() {
-  const st = useSettings()
+  const ui = useUI(), st = useSettings()
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('scanMode') as Mode) || 'camera')
   const [msg, setMsg] = useState<Msg | null>(null), [busy, setBusy] = useState(false), [dlg, setDlg] = useState<LookupResult | null>(null), [hist, setHist] = useState<Hist[]>([])
   useKeepWarm('checkin')
@@ -27,15 +25,7 @@ export default function Scanner() {
   const locked = useRef(false), last = useRef({ v: '', t: 0 })
   const [jobs, setJobs] = useState<Job[]>([]), jobSeq = useRef(0), saving = useRef(new Map<string, string>())
   useKeepAwake(jobs.length > 0)   // ada data yang belum selesai disimpan: tahan layar dan minta konfirmasi bila tab ditutup
-  const [flash, setFlash] = useState<Flash | null>(null), flashSeq = useRef(0)
-  const showFlash = (ok: boolean, title: string, text?: string) => setFlash({ id: ++flashSeq.current, ok, title, text })
-  /** Pesan + suara: error/peringatan = nada gagal (error juga tampil silang merah), info = bip singkat, success = ditangani pemanggil (centang hijau + nada berhasil). */
-  const note = (tone: Msg['tone'], text: string, title?: string) => {
-    setMsg({ tone, text }); setHist(h => [{ t: Date.now(), text, tone }, ...h].slice(0, 8))
-    if (tone === 'error') { playError(); showFlash(false, title || 'Gagal', text.length > 90 ? undefined : text) }
-    else if (tone === 'warning') playError()
-    else if (tone === 'info') playBeep()
-  }
+  const note = (tone: Msg['tone'], text: string) => { setMsg({ tone, text }); setHist(h => [{ t: Date.now(), text, tone }, ...h].slice(0, 8)) }
 
   /** Titik masuk tunggal untuk semua sumber (kamera, scanner USB, input manual). Mencegah satu hasil scan diproses dua kali. */
   const process = useCallback(async (raw: string, via: 'camera' | 'usb' | 'manual' | 'pick', tenantId?: string) => {
@@ -65,25 +55,16 @@ export default function Scanner() {
       if (hold) { note('warning', `${hold} sedang disimpan. Tunggu sebentar; scan lagi bila perlu.`) }
       else {
         const res = r as LookupResult
-        if (res.status === 'ok' && !res.attendance) { setDlg(res); note('info', `${res.tenant!.company_name}: QR valid, siap check-in`); return }   // tetap terkunci sampai dialog ditutup
-        // QR yang sudah dipakai check-in TIDAK bisa discan lagi (kamera, scanner USB, input manual, maupun pilih nama). Koreksi data dilakukan admin lewat menu Data Kehadiran.
-        if (res.status === 'ok' || res.status === 'already') {
-          const co = res.tenant?.company_name || res.company_name || 'Tenant', at = res.attendance?.checked_in_at, by = res.attendance?.checked_in_by_name
-          if (tenantId && res.attendance) void callFn('checkin', { action: 'scan_log', kind: 'rescan', tenant_id: tenantId }).catch(() => {})
-          last.current = { v: key, t: Date.now() + 3500 }   // QR yang sama masih di depan kamera: abaikan ±6 detik agar pesan & riwayat tidak berulang
-          note('error', `DITOLAK — ${co} sudah check-in${at ? ` pada ${fmtDateTime(at)}` : ''}${by ? ` oleh ${by}` : ''}. QR ini sudah tidak bisa discan lagi.`, 'QR sudah dipakai')
-          showFlash(false, 'QR sudah dipakai', `${co} sudah check-in`)
-          locked.current = false; setBusy(false); return
-        }
+        if (res.status === 'ok') { setDlg(res); note(res.attendance ? 'warning' : 'info', `${res.tenant!.company_name}: ${res.attendance ? 'sudah check-in sebelumnya' : 'QR valid, siap check-in'}`); return }   // tetap terkunci sampai dialog ditutup
         const m: Record<string, Msg> = {
           empty: { tone: 'warning', text: 'Scanner mengirim data kosong. Arahkan scanner ke QR Code lalu coba lagi.' },
           incomplete: { tone: 'warning', text: `Data scan tidak lengkap atau bukan QR undangan (${raw.trim().length} karakter terbaca). Coba scan ulang, atau gunakan input manual.` },
           not_found: { tone: 'error', text: 'QR Code / kode undangan tidak ditemukan di sistem.' },
           inactive: { tone: 'error', text: `Undangan tidak aktif${res.company_name ? ` (${res.company_name})` : ''}. QR ini sudah tidak berlaku — mungkin sudah dibuat ulang atau tenant dihapus.` },
         }
-        note(m[res.status].tone, m[res.status].text, ({ not_found: 'QR tidak dikenali', inactive: 'QR tidak aktif' } as Record<string, string>)[res.status])
+        note(m[res.status].tone, m[res.status].text)
       }
-    } catch (e) { note('error', `${(e as Error).message} Tidak ada data yang diubah.`, 'Gagal memeriksa QR') }
+    } catch (e) { note('error', `${(e as Error).message} Tidak ada data yang diubah.`) }
     locked.current = false; setBusy(false)
   }, [])
   const closeDlg = () => { setDlg(null); locked.current = false; setBusy(false); last.current = { v: '', t: 0 }; focusUsb() }
@@ -100,7 +81,7 @@ export default function Scanner() {
         const created = job.wasNew || res.created   // percobaan ulang yang menemukan data sudah tersimpan tetap dihitung check-in baru
         saving.current.delete(job.tenantId); setJobs(js => js.filter(j => j.id !== job.id))
         note('success', `${job.name}: ${created ? 'check-in berhasil' : 'perubahan disimpan'} (${res.final} orang)`)
-        playSuccess(); showFlash(true, created ? 'Check-in berhasil' : 'Perubahan disimpan', `${job.name} · ${res.final} orang tercatat`)
+        void ui.success(created ? 'Check-in berhasil' : 'Perubahan disimpan', `${job.name} · ${res.final} orang tercatat`)
         return
       } catch (e) {
         err = (e as Error).message
@@ -110,7 +91,6 @@ export default function Scanner() {
     }
     saving.current.delete(job.tenantId)
     setJobs(js => js.map(j => j.id === job.id ? { ...j, state: 'fail', err } : j))
-    playError(); showFlash(false, 'Check-in GAGAL disimpan', job.name)
   }
   const startSave = (payload: SavePayload, info: { already: boolean; company: string }) => {
     const job: Job = { id: ++jobSeq.current, tenantId: payload.tenant_id, name: info.company, payload, wasNew: !info.already, state: 'saving' }
@@ -289,7 +269,6 @@ export default function Scanner() {
           </Section>
         </div>
       </div>
-      <ResultFlash flash={flash} onDone={() => setFlash(null)} />
       {dlg && <CheckinDialog data={dlg} onClose={closeDlg} onSubmit={startSave} />}
     </>
   )
