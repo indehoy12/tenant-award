@@ -76,7 +76,7 @@ export default function ImportTenants() {
       })
       if (!parsed.length) throw new Error('Tidak ada baris data.')
       setRows(parsed)
-    } catch (e) { setErr((e as Error).message) }
+    } catch (e) { setErr((e as Error).message); void ui.error((e as Error).message, 'File tidak valid') }
   }
 
   const valid = rows?.filter(r => r.state === 'valid') || []

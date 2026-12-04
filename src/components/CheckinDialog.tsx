@@ -45,20 +45,21 @@ export function CheckinDialog({ data, onClose, onSaved, onSubmit }: {
   const replace = (r: RepRow) => { upd(r.key, { status: 'digantikan' }); add('hadir', r.key) }
   const remove = async (r: RepRow) => { if (r.id && !await ui.confirm({ title: 'Hapus nama?', danger: true, okLabel: 'Hapus', text: <>Nama <b>{r.name}</b> dihapus dari daftar perwakilan (tercatat di riwayat).</> })) return; setRows(rs => rs.filter(x => x.key !== r.key)) }
 
+  const bad = (m: string) => { setErr(m); void ui.error(m, 'Validasi gagal') }   // pesan di panel + silang merah di tengah layar
   const save = async () => {
     setErr('')
     const names = rows.map(r => r.name.trim())
-    if (names.some(n => !n)) return setErr('Ada nama perwakilan yang kosong. Isi atau hapus barisnya. Sistem tidak membuat nama fiktif.')
+    if (names.some(n => !n)) return bad('Ada nama perwakilan yang kosong. Isi atau hapus barisnya. Sistem tidak membuat nama fiktif.')
     const active = rows.filter(r => r.status !== 'digantikan').map(r => r.name.trim().toLowerCase())
-    if (new Set(active).size !== active.length) return setErr('Ada nama perwakilan yang sama. Periksa kembali daftar.')
-    if (!already && final < 1) return setErr('Tandai minimal satu perwakilan hadir, atau isi penyesuaian jumlah bila nama belum lengkap.')
+    if (new Set(active).size !== active.length) return bad('Ada nama perwakilan yang sama. Periksa kembali daftar.')
+    if (!already && final < 1) return bad('Tandai minimal satu perwakilan hadir, atau isi penyesuaian jumlah bila nama belum lengkap.')
     const payload: SavePayload = { action: 'save', tenant_id: tenant.id, adjust: adj, reason: reason.trim(), reps: rows.map(r => ({ id: r.id || null, cid: r.id ? null : r.cid || null, name: r.name.trim(), status: r.status })) }
     if (onSubmit) { onSubmit(payload, { already, company: tenant.company_name }); return }
     setSaving(true)
     try {
       const res = await callFn<{ created: boolean; final: number }>('checkin', payload)
       onSaved?.(res.final, res.created)
-    } catch (e) { setErr(`${(e as Error).message} Data Anda di layar ini masih aman; coba simpan lagi.`); setSaving(false) }
+    } catch (e) { bad(`${(e as Error).message} Data Anda di layar ini masih aman; coba simpan lagi.`); setSaving(false) }
   }
 
   return (

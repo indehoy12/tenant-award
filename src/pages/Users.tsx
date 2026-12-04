@@ -14,9 +14,10 @@ function UserForm({ user, onClose, onSaved }: { user: Profile | null; onClose: (
   const ui = useUI(), { role, profile } = useAuth(), isSuper = role === 'superadmin', self = user?.id === profile?.id
   const [f, setF] = useState({ full_name: user?.full_name || '', email: user?.email || '', role: (user?.role || 'petugas') as Role, password: '' }), [err, setErr] = useState('')
   const roles = (isSuper ? ['superadmin', 'admin', 'petugas'] : ['admin', 'petugas']) as Role[]
+  const bad = (m: string) => { setErr(m); void ui.error(m, 'Validasi gagal') }
   const save = async () => {
-    if (!f.full_name.trim() || !validEmail(f.email)) return setErr('Nama dan email yang valid wajib diisi.')
-    if (!user && f.password.length < 10) return setErr('Password minimal 10 karakter.')
+    if (!f.full_name.trim() || !validEmail(f.email)) return bad('Nama dan email yang valid wajib diisi.')
+    if (!user && f.password.length < 10) return bad('Password minimal 10 karakter.')
     setErr('')
     const ok = await ui.run(async () => { await callFn('users', user ? { action: 'update', id: user.id, full_name: f.full_name, email: f.email, ...(self ? {} : { role: f.role }) } : { action: 'create', ...f }); return true }, { loading: 'Menyimpan…', success: user ? 'Akun diperbarui' : 'Akun dibuat', successText: user ? undefined : 'Sampaikan password awal kepada pengguna secara aman dan minta menggantinya.' })
     if (ok) { onSaved(); onClose() }

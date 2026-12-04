@@ -23,7 +23,7 @@ function TenantForm({ tenant, onClose, onSaved }: { tenant: TenantRow | null; on
     if (!f.company_name.trim()) e.company_name = 'Nama tenant wajib diisi.'
     if (email && !validEmail(email)) e.company_email = 'Format email tidak valid.'
     if (f.whatsapp_number.trim() && !validWa(wa)) e.whatsapp_number = 'Nomor harus nomor HP Indonesia (08… atau 628…).'
-    setErr(e); if (Object.keys(e).length) return
+    setErr(e); if (Object.keys(e).length) { void ui.error(Object.values(e)[0], 'Validasi gagal'); return }
     const row = { company_name: f.company_name.trim(), contact_name: f.contact_name.trim() || null, company_email: email || null, whatsapp_number: f.whatsapp_number.trim() ? wa : null, company_address: f.company_address.trim() || null, notes: f.notes.trim() || null }
     const ok = await ui.run(async () => {
       if (tenant) await callFn('tenants', { action: 'update', id: tenant.id, row })

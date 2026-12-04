@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ImageUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ImageUp, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { callFn } from '../lib/api'
 import { useEvent } from '../lib/event'
 import { useQuery } from '../lib/hooks'
@@ -7,7 +7,7 @@ import { useSettings } from '../lib/data'
 import type { Settings } from '../lib/settings'
 import { validEmail, validWa, waNumber } from '../lib/utils'
 import type { EventSettings, ProgrammeItem } from '../lib/types'
-import { Alert, Badge, Field, PageHeader, Section, useUI } from '../components/ui'
+import { Alert, Badge, Field, Modal, PageHeader, Section, Spinner, useUI } from '../components/ui'
 
 type Tab = 'acara' | 'email' | 'whatsapp' | 'sistem'
 interface Integ { email: { configured: boolean; provider: string }; whatsapp: { configured: boolean; provider: string }; site_url: boolean; qr_secret: boolean }
@@ -135,6 +135,46 @@ function WaTab() {
   </div>
 }
 
+/** Reset / hapus data uji coba secara massal (Superadmin). Server memeriksa lagi kata konfirmasinya. */
+type ResetKind = 'reset_checkin' | 'reset_all'
+const RESET: Record<ResetKind, { title: string; word: string; btn: string; body: (n: Counts) => ReactNode }> = {
+  reset_checkin: { title: 'Reset semua check-in', word: 'RESET', btn: 'Reset check-in', body: n => <>Menghapus <b>{n.attendance}</b> data kehadiran dan <b>{n.checkin_logs}</b> riwayat check-in, lalu mengembalikan status semua perwakilan menjadi “terdaftar”. Tenant, perwakilan, dan QR tetap ada, jadi QR yang sudah discan bisa discan lagi.</> },
+  reset_all: { title: 'Hapus SEMUA data tenant', word: 'HAPUS SEMUA', btn: 'Hapus semua data', body: n => <>Menghapus <b>{n.tenants}</b> tenant, <b>{n.representatives}</b> perwakilan, <b>{n.invitations}</b> undangan/QR, serta seluruh data check-in, log pengiriman, dan log impor. Akun pengguna dan pengaturan acara tetap. <b>QR lama tidak akan berlaku lagi.</b></> },
+}
+interface Counts { tenants: number; representatives: number; invitations: number; attendance: number; checkin_logs: number; rep_logs: number; distribution_logs: number; import_logs: number }
+function ResetSection() {
+  const ui = useUI(), q = useQuery(() => callFn<Counts>('reset', { action: 'counts' }), [])
+  const [kind, setKind] = useState<ResetKind | null>(null), [word, setWord] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const n: Counts = q.data || { tenants: 0, representatives: 0, invitations: 0, attendance: 0, checkin_logs: 0, rep_logs: 0, distribution_logs: 0, import_logs: 0 }
+  const close = () => { if (!busy) { setKind(null); setWord(''); setErr('') } }
+  const run = async () => {
+    if (!kind) return
+    setBusy(true); setErr('')
+    try { await callFn('reset', { action: kind, confirm: word }); setBusy(false); setKind(null); setWord(''); void ui.success(kind === 'reset_all' ? 'Semua data dihapus' : 'Check-in direset', kind === 'reset_all' ? 'Sistem kosong, siap impor tenant baru.' : 'Semua tenant kembali berstatus belum check-in.'); void q.reload() }
+    catch (e) { setErr((e as Error).message); void ui.error((e as Error).message, 'Gagal'); setBusy(false) }
+  }
+  const cfg = kind ? RESET[kind] : null
+  return <Section title="Reset data uji coba (Superadmin)">
+    <div className="space-y-3">
+      <p className="text-sm text-slate-600">Bersihkan data percobaan sekaligus, tanpa menghapus satu per satu. Tindakan ini <b>tidak bisa dibatalkan</b> dan dicatat di log aktivitas.</p>
+      {q.loading && !q.data ? <p className="flex items-center gap-2 text-sm text-slate-500"><Spinner className="h-4 w-4" /> Menghitung data…</p> : <p className="text-xs text-slate-500">Saat ini: {n.tenants} tenant · {n.attendance} sudah check-in · {n.checkin_logs} riwayat check-in · {n.invitations} undangan</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4"><div className="font-semibold text-amber-900">Reset check-in saja</div><p className="mt-1 text-xs text-amber-800">Semua tenant kembali “belum check-in”. Data tenant dan QR tetap. Cocok setelah uji coba scan.</p>
+          <button className="btn btn-secondary mt-3" onClick={() => setKind('reset_checkin')}><RotateCcw size={16} /> Reset check-in</button></div>
+        <div className="rounded-xl border border-rose-300 bg-rose-50 p-4"><div className="font-semibold text-rose-900">Hapus semua data tenant</div><p className="mt-1 text-xs text-rose-800">Mengosongkan tenant, undangan/QR, dan seluruh check-in. Gunakan sebelum acara untuk membuang data contoh.</p>
+          <button className="btn btn-danger mt-3" onClick={() => setKind('reset_all')}><Trash2 size={16} /> Hapus semua data</button></div>
+      </div>
+    </div>
+    {cfg && <Modal title={cfg.title} onClose={close} persistent={busy} footer={<><button className="btn btn-secondary" disabled={busy} onClick={close}>Batal</button><button className="btn btn-danger" disabled={busy || word.trim().toUpperCase() !== cfg.word} onClick={() => void run()}>{busy && <Spinner className="h-4 w-4" />} {cfg.btn}</button></>}>
+      <div className="space-y-3 text-sm text-slate-700">
+        <p>{cfg.body(n)}</p>
+        {err && <Alert tone="error">{err}</Alert>}
+        <Field label={`Ketik ${cfg.word} untuk melanjutkan`} htmlFor="rw"><input id="rw" className="input font-mono" autoComplete="off" autoFocus value={word} onChange={e => setWord(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && word.trim().toUpperCase() === cfg.word && !busy) void run() }} /></Field>
+      </div>
+    </Modal>}
+  </Section>
+}
+
 function SystemTab() {
   const { s, save, error } = useSettingsSave(), inf = useQuery(() => callFn<Integ>('integration', undefined, 'GET'), [])
   const [usb, setUsb] = useState<'enter' | 'idle'>('enter')
@@ -150,6 +190,7 @@ function SystemTab() {
       <li className="flex items-center justify-between"><span>Email (Gmail SMTP)</span><Status ok={inf.data?.email.configured} label={inf.data?.email.configured ? 'Terkonfigurasi' : 'Belum'} /></li>
       <li className="flex items-center justify-between"><span>WhatsApp (Fonnte)</span><Status ok={inf.data?.whatsapp.configured} label={inf.data?.whatsapp.configured ? 'Terkonfigurasi' : 'Belum'} /></li></ul>
       <p className="mt-3 text-xs text-slate-500">Nilai rahasia hanya diubah di Netlify → Site configuration → Environment variables, lalu deploy ulang. Tidak ditampilkan di aplikasi.</p></Section>
+    <ResetSection />
   </div>
 }
 

@@ -58,6 +58,9 @@ async function lookup(c: Caller, body: { input?: string; tenant_id?: string }) {
     await Promise.all([heal, db.collection('checkin_logs').add({ attendance_id: att.id, tenant_id: inv.tenant_id, company_name: t.company_name, invitation_code: inv.invitation_code, activity_type: 'scan_ulang', old_count: total, new_count: total, reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: nowIso() }),
       audit(c, 'scan_ulang', 'registrasi', `Pemindaian ulang ${t.company_name}`)])
   } else await heal
+  // QR yang sudah dipakai check-in tidak boleh discan lagi (pemindaian dicatat di atas sebagai scan_ulang). Koreksi data lewat menu Data Kehadiran (lookup per tenant_id).
+  if (att && viaScan) return json({ status: 'already', company_name: t.company_name, tenant: { id: inv.tenant_id, company_name: t.company_name, contact_name: t.contact_name ?? null },
+    attendance: { checked_in_at: att.checked_in_at, checked_in_by_name: att.checked_in_by_name, representative_count: att.representative_count, adjusted: att.adjusted_representative_count } })
   return json({
     status: 'ok', tenant: { id: inv.tenant_id, company_name: t.company_name, contact_name: t.contact_name ?? null }, invitation: { id: inv.id, code: inv.invitation_code },
     attendance: att ? { checked_in_at: att.checked_in_at, checked_in_by_name: att.checked_in_by_name, representative_count: att.representative_count, adjusted: att.adjusted_representative_count } : null,

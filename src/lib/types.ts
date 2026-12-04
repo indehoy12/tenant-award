@@ -52,7 +52,7 @@ export interface DashboardStats {
 
 /** Hasil pencarian check-in (fungsi backend `checkin` aksi lookup) */
 export interface LookupResult {
-  status: 'ok' | 'empty' | 'incomplete' | 'not_found' | 'inactive'
+  status: 'ok' | 'empty' | 'incomplete' | 'not_found' | 'inactive' | 'already'   // 'already' = QR sudah dipakai check-in, tidak boleh discan lagi
   company_name?: string | null
   tenant?: { id: string; company_name: string; contact_name: string | null }
   invitation?: { id: string; code: string }

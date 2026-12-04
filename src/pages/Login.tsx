@@ -3,10 +3,11 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useEvent } from '../lib/event'
-import { Alert, Field } from '../components/ui'
+import { Alert, Field, useUI } from '../components/ui'
 import { Logos, Trophy, splitTitle } from '../components/Brand'
 
 export default function Login() {
+  const ui = useUI()
   const { signIn, profile, role } = useAuth(), { event } = useEvent(), nav = useNavigate()
   const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   if (profile) return <Navigate to={role === 'petugas' ? '/app/registrasi' : '/app/dashboard'} replace />
@@ -14,7 +15,7 @@ export default function Login() {
   const submit = async (e: FormEvent) => {
     e.preventDefault(); if (busy) return
     setBusy(true); setErr('')
-    try { await signIn(email, pw) } catch (x) { setErr((x as Error).message); setBusy(false); return }
+    try { await signIn(email, pw) } catch (x) { setErr((x as Error).message); void ui.error((x as Error).message, 'Login gagal'); setBusy(false); return }
     nav('/', { replace: true })
   }
   return (

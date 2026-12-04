@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Check, XCircle, AlertTriangle, Info, X, Loader2, Inbox, RefreshCw } from 'lucide-react'
 import { cn } from '../lib/utils'
 import type { SendStatus } from '../lib/types'
+import { ResultFlash, type Flash } from './ResultFlash'
 
 /* ------------------------------------------------------------------ Modal dasar (dipakai form/CRUD dan konfirmasi; tanpa alert/confirm/prompt browser) */
 let lockCount = 0
@@ -52,7 +53,7 @@ export function Modal({ title, onClose, children, footer, size = 'md', persisten
 
 /* ------------------------------------------------------------------ UI provider
    - Konfirmasi: modal (butuh keputusan).
-   - Berhasil / gagal / peringatan / info: TOAST tidak memblokir layar, hilang sendiri (kecuali `sticky`, mis. password sementara -> modal).
+   - Berhasil / gagal / peringatan / info: notifikasi di tengah layar (centang hijau / silang merah) tidak memblokir layar, hilang sendiri (kecuali `sticky`, mis. password sementara -> modal).
    - Loading: tidak ada layar gelap. Pil kecil muncul hanya bila proses > 0,35 detik; klik tetap ditahan agar tidak terkirim dua kali. */
 type NotifyType = 'success' | 'error' | 'warning' | 'info'
 interface ConfirmOpts { title: string; text?: ReactNode; okLabel?: string; cancelLabel?: string; danger?: boolean }
@@ -62,46 +63,24 @@ interface UI {
   notify(o: NotifyOpts): Promise<void>
   success(title: string, text?: ReactNode): Promise<void>
   error(text: ReactNode, title?: string): Promise<void>
-  /** Menjalankan fn dengan indikator loading yang halus; kesalahan otomatis tampil sebagai toast. Mengembalikan undefined bila gagal. */
+  /** Menjalankan fn dengan indikator loading yang halus; kesalahan otomatis tampil sebagai notifikasi silang merah. Mengembalikan undefined bila gagal. */
   run<T>(fn: () => Promise<T>, o?: { loading?: string; success?: string; successText?: ReactNode; silent?: boolean }): Promise<T | undefined>
 }
 const Ctx = createContext<UI>(null as unknown as UI)
 export const useUI = () => useContext(Ctx)
 
 const ICON: Record<NotifyType, { i: ReactNode; c: string }> = {
-  success: { i: <Check size={28} strokeWidth={2.5} />, c: 'bg-brand-100 text-brand-700' },
+  success: { i: <Check size={28} strokeWidth={2.5} />, c: 'bg-emerald-100 text-emerald-600' },
   error: { i: <XCircle size={30} />, c: 'bg-rose-100 text-rose-600' },
   warning: { i: <AlertTriangle size={30} />, c: 'bg-amber-100 text-amber-600' },
   info: { i: <Info size={30} />, c: 'bg-sky-100 text-sky-600' },
 }
-const TOAST_ICON: Record<NotifyType, { i: ReactNode; c: string }> = {
-  success: { i: <Check size={15} strokeWidth={3} />, c: 'bg-brand-100 text-brand-700' },
-  error: { i: <XCircle size={16} />, c: 'bg-rose-100 text-rose-600' },
-  warning: { i: <AlertTriangle size={16} />, c: 'bg-amber-100 text-amber-600' },
-  info: { i: <Info size={16} />, c: 'bg-sky-100 text-sky-600' },
-}
-const TOAST_MS: Record<NotifyType, number> = { success: 2800, info: 4500, warning: 8000, error: 9000 }
-interface ToastItem { id: number; type: NotifyType; title: string; text?: ReactNode }
-let toastSeq = 0
-
-function Toast({ t, onClose }: { t: ToastItem; onClose: () => void }) {
-  const [hover, setHover] = useState(false), cb = useRef(onClose); cb.current = onClose
-  useEffect(() => { if (hover) return; const id = setTimeout(() => cb.current(), TOAST_MS[t.type] + (t.text ? 1500 : 0)); return () => clearTimeout(id) }, [hover, t.id, t.type, t.text])
-  const ic = TOAST_ICON[t.type]
-  return (
-    <div role={t.type === 'error' ? 'alert' : 'status'} className="toast-in pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div className={cn('mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full', ic.c)}>{ic.i}</div>
-      <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-slate-900">{t.title}</div>{t.text && <div className="mt-0.5 break-words text-sm text-slate-600">{t.text}</div>}</div>
-      <button className="-mr-1 -mt-1 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Tutup" onClick={onClose}><X size={15} /></button>
-    </div>
-  )
-}
+let flashSeq = 0
 
 export function UIProvider({ children }: { children: ReactNode }) {
   const [cf, setCf] = useState<(ConfirmOpts & { res: (v: boolean) => void }) | null>(null)
   const [nt, setNt] = useState<(NotifyOpts & { res: () => void }) | null>(null)
-  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const [flash, setFlash] = useState<Flash | null>(null)
   const [ld, setLd] = useState<{ n: number; text: string }>({ n: 0, text: '' }), [slow, setSlow] = useState(false)
   const busy = ld.n > 0
   useEffect(() => { if (!busy) { setSlow(false); return } const id = setTimeout(() => setSlow(true), 350); return () => clearTimeout(id) }, [busy])
@@ -109,10 +88,11 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback((o: ConfirmOpts) => new Promise<boolean>(res => setCf({ ...o, res })), [])
   const notify = useCallback((o: NotifyOpts) => {
     if (o.sticky) return new Promise<void>(res => setNt({ ...o, res }))
-    setToasts(l => [...l.filter(x => !(x.type === o.type && x.title === o.title)).slice(-3), { id: ++toastSeq, type: o.type, title: o.title, text: o.text }])
+    // Semua notifikasi non-sticky tampil di TENGAH layar: centang hijau (berhasil/info) atau silang merah (gagal/peringatan/validasi). Tanpa suara.
+    setFlash({ id: ++flashSeq, ok: o.type === 'success' || o.type === 'info', title: o.title, text: o.text })
     return Promise.resolve()
   }, [])
-  const dismiss = useCallback((id: number) => setToasts(l => l.filter(x => x.id !== id)), [])
+  const closeFlash = useCallback(() => setFlash(null), [])
   const ui = useMemo<UI>(() => ({
     confirm, notify,
     success: (title, text) => notify({ type: 'success', title, text }),
@@ -155,11 +135,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
           </div>
         </Modal>
       )}
-      {toasts.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] z-[95] flex flex-col items-center gap-2 p-3 sm:inset-x-auto sm:right-0 sm:items-end sm:p-4" aria-live="polite">
-          {toasts.map(t => <Toast key={t.id} t={t} onClose={() => dismiss(t.id)} />)}
-        </div>
-      )}
+      <ResultFlash flash={flash} onDone={closeFlash} />
       {busy && (
         <div className="fixed inset-0 z-[90] cursor-progress" role="alertdialog" aria-busy="true" aria-label="Memproses">
           {slow && <div className="fade-in absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-slate-200 bg-white px-4 py-2 shadow-lg"><Loader2 size={16} className="animate-spin text-brand-600" /><span className="text-sm font-medium text-slate-700">{ld.text}</span></div>}
