@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, Mail, MailX, UserCheck, UserX, Users, CalendarDays, Clock, MapPin, Armchair } from 'lucide-react'
+import { Building2, Mail, MailX, UserCheck, UserX, Users, CalendarDays, Clock, MapPin } from 'lucide-react'
 import { useOverview, useStats } from '../lib/data'
-import { useSeating } from '../lib/seating'
 import { useEvent } from '../lib/event'
 import { fmtDate, hhmm, num } from '../lib/utils'
 import { Alert, EmptyState, PageHeader, Section, Skeleton, StatCard } from '../components/ui'
@@ -32,7 +31,6 @@ const Group = ({ title, children, cols = 'lg:grid-cols-4' }: { title: string; ch
 
 export default function Dashboard() {
   const st = useStats(), ov = useOverview(), { event: ev } = useEvent()
-  const seat = useSeating()
   const s = st.data, L = st.loading && !s
   const v = (x: number | null | undefined, suffix = '') => L ? <Skeleton className="mt-1 h-7 w-16" /> : `${num(x)}${suffix}`
   const cd = countdown(ev?.event_date)
@@ -91,15 +89,6 @@ export default function Dashboard() {
         </Section>
       </div>
 
-      <div className="mt-4"><Section title="Ringkasan seating" actions={<Link to="/app/seating" className="text-xs font-medium text-brand-600 hover:underline">Lihat denah</Link>}>
-        {seat.loading ? <Skeleton className="h-16" /> : !seat.stats.tables ? <EmptyState text="Belum ada meja. Buat di menu Seating › Manajemen Meja." icon={<Armchair size={34} className="text-slate-300" />} />
-          : <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
-              {([['Meja', seat.stats.tables], ['Kursi', seat.stats.seats], ['Teralokasi', seat.stats.used], ['Kosong', seat.stats.free]] as [string, number][]).map(([l, n]) => <div key={l} className="rounded-lg bg-slate-50 p-3"><div className="text-2xl font-semibold">{num(n)}</div><div className="text-xs text-slate-500">{l}</div></div>)}
-            </div>
-            <Progress label="Okupansi kursi" value={seat.stats.used + seat.stats.reserved} total={seat.stats.seats} />
-          </div>}
-      </Section></div>
     </>
   )
 }

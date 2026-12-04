@@ -7,11 +7,12 @@ import { useSettings } from '../lib/data'
 import type { Settings } from '../lib/settings'
 import { validEmail, validWa, waNumber } from '../lib/utils'
 import type { EventSettings, ProgrammeItem } from '../lib/types'
+import { DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT, DEFAULT_WA, renderTemplate, templateVars } from '../lib/tpl'
 import { Alert, Badge, Field, Modal, PageHeader, Section, Spinner, useUI } from '../components/ui'
 
-type Tab = 'acara' | 'email' | 'whatsapp' | 'sistem'
+type Tab = 'acara' | 'template' | 'email' | 'whatsapp' | 'sistem'
 interface Integ { email: { configured: boolean; provider: string }; whatsapp: { configured: boolean; provider: string }; site_url: boolean; qr_secret: boolean }
-const TITLE: Record<Tab, string> = { acara: 'Pengaturan Acara', email: 'Pengaturan Email', whatsapp: 'Pengaturan WhatsApp', sistem: 'Pengaturan Sistem' }
+const TITLE: Record<Tab, string> = { acara: 'Pengaturan Acara', template: 'Template Pesan', email: 'Pengaturan Email', whatsapp: 'Pengaturan WhatsApp', sistem: 'Pengaturan Sistem' }
 
 /** Gambar dikecilkan di browser lalu disimpan langsung pada dokumen acara (tanpa Firebase Storage, jadi tetap di paket gratis). */
 async function compress(f: File, kind: 'logo' | 'banner'): Promise<string> {
@@ -94,6 +95,37 @@ function useSettingsSave() {
 }
 const Status = ({ ok, label }: { ok: boolean | undefined; label: string }) => ok === undefined ? <Badge>Memeriksa…</Badge> : <Badge tone={ok ? 'green' : 'red'}>{label}</Badge>
 const Env = ({ children }: { children: ReactNode }) => <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{children}</code>
+
+const TOKENS = ['guest_name', 'position', 'company_name', 'invitation_link', 'event_name', 'event_date', 'registration_time', 'venue', 'venue_line']
+function TplEditor({ id, label, value, def, rows, onChange, vars }: { id: string; label: string; value: string; def: string; rows: number; onChange: (v: string) => void; vars: Record<string, string> }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const insert = (t: string) => { const el = ref.current, tok = `{{${t}}}`; if (!el) return onChange(value + tok); const a = el.selectionStart, b = el.selectionEnd; onChange(value.slice(0, a) + tok + value.slice(b)); requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + tok.length, a + tok.length) }) }
+  const shown = value.trim() ? value : def
+  return <div className="grid gap-3 lg:grid-cols-2">
+    <div>
+      <Field label={label} htmlFor={id} hint="Kosongkan untuk memakai template bawaan. *teks* = huruf tebal.">
+        <textarea id={id} ref={ref} rows={rows} className="input font-mono text-xs leading-relaxed" value={value} placeholder={def} onChange={e => onChange(e.target.value)} />
+      </Field>
+      <div className="mt-2 flex flex-wrap gap-1.5">{TOKENS.map(t => <button key={t} type="button" className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600 hover:bg-brand-50 hover:text-brand-700" onClick={() => insert(t)}>{`{{${t}}}`}</button>)}</div>
+      <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => onChange('')}><RotateCcw size={14} /> Pulihkan bawaan</button>
+    </div>
+    <div><div className="mb-1 text-sm font-medium text-slate-700">Pratinjau</div><pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">{renderTemplate(shown, vars).replace(/\*([^*\n]+)\*/g, '$1')}</pre></div>
+  </div>
+}
+function TemplateTab() {
+  const { event } = useEvent(), { s, save, error } = useSettingsSave(), [wa, setWa] = useState(''), [sub, setSub] = useState(''), [body, setBody] = useState('')
+  useEffect(() => { if (s) { setWa(s.tpl_wa || ''); setSub(s.tpl_email_subject || ''); setBody(s.tpl_email_body || '') } }, [s])
+  const vars = templateVars({ contact_name: 'Budi Santoso', position: 'Direktur Operasional', company_name: 'PT Contoh Sejahtera' }, event, 'https://domain-acara/undangan/xxxxxxxx')
+  return <div className="space-y-4">
+    {error && <Alert tone="error">{error}</Alert>}
+    <Alert tone="info">Template ini dipakai untuk email, WhatsApp, dan tombol “Salin pesan”. Wajib memuat <code>{'{{invitation_link}}'}</code>. Jangan ubah tanggal, jam, dan lokasi secara manual; ambil dari variabel agar selalu sama dengan undangan resmi. Bila tenant punya email <b>dan</b> WhatsApp, WhatsApp hanya mengarahkan ke email (perilaku bawaan).</Alert>
+    <Section title="Pesan WhatsApp"><TplEditor id="tp-wa" label="Isi pesan WhatsApp" value={wa} def={DEFAULT_WA} rows={16} onChange={setWa} vars={vars} /></Section>
+    <Section title="Email"><div className="space-y-5">
+      <TplEditor id="tp-sub" label="Subjek email" value={sub} def={DEFAULT_EMAIL_SUBJECT} rows={2} onChange={setSub} vars={vars} />
+      <TplEditor id="tp-body" label="Isi email" value={body} def={DEFAULT_EMAIL_BODY} rows={16} onChange={setBody} vars={vars} /></div></Section>
+    <div><button className="btn btn-primary" onClick={() => void save({ tpl_wa: wa, tpl_email_subject: sub, tpl_email_body: body })}>Simpan template</button></div>
+  </div>
+}
 
 function EmailTab() {
   const ui = useUI(), { s, save, error } = useSettingsSave(), inf = useQuery(() => callFn<Integ>('integration', undefined, 'GET'), [])
@@ -197,6 +229,6 @@ function SystemTab() {
 export default function SettingsPage({ tab }: { tab: Tab }) {
   return <>
     <PageHeader title={TITLE[tab]} subtitle={tab === 'acara' ? 'Informasi ini dipakai pada undangan digital, email, WhatsApp, dan laporan.' : undefined} />
-    {tab === 'acara' ? <Section title="Informasi acara"><EventForm /></Section> : tab === 'email' ? <EmailTab /> : tab === 'whatsapp' ? <WaTab /> : <SystemTab />}
+    {tab === 'acara' ? <Section title="Informasi acara"><EventForm /></Section> : tab === 'template' ? <TemplateTab /> : tab === 'email' ? <EmailTab /> : tab === 'whatsapp' ? <WaTab /> : <SystemTab />}
   </>
 }

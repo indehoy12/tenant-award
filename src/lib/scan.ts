@@ -15,21 +15,25 @@ import type { OvRow } from './scanMatch'
 export { matchScan, sha256Hex, type LocalScan, type OvRow } from './scanMatch'
 
 interface RepData { representative_name: string; attendance_status: RepStatus; created_at?: string }
+interface AttData { checked_in_at: string; checked_in_by_name?: string | null; representative_count?: number; adjusted_representative_count?: number }
+/** Salinan realtime koleksi `attendance` & `representatives` yang sudah ada di browser (halaman Scan memuatnya). Dengan ini panel check-in muncul TANPA permintaan jaringan. */
+export interface ScanCache { att: Map<string, AttData>; reps: Map<string, (RepData & { id: string })[]> }
 
-/** Detail untuk panel check-in: dua pembacaan paralel (kehadiran + daftar nama). Hasilnya sama dengan aksi `lookup` di server. */
-export async function loadTenant(row: Pick<OvRow, 'tenant_id' | 'company_name' | 'contact_name' | 'invitation_code'>): Promise<LookupResult> {
+const toResult = (row: Pick<OvRow, 'tenant_id' | 'company_name' | 'contact_name' | 'invitation_code'>, a: AttData | undefined, reps: (RepData & { id: string })[]): LookupResult => ({
+  status: 'ok',
+  tenant: { id: row.tenant_id, company_name: row.company_name, contact_name: row.contact_name ?? null },
+  invitation: { id: '', code: row.invitation_code! },
+  attendance: a ? { checked_in_at: a.checked_in_at, checked_in_by_name: a.checked_in_by_name ?? null, representative_count: a.representative_count ?? 0, adjusted: a.adjusted_representative_count ?? 0 } : null,
+  reps: [...reps].sort((x, y) => (x.created_at || '').localeCompare(y.created_at || '')).map(r => ({ id: r.id, name: r.representative_name, status: r.attendance_status })),
+})
+
+/** Detail untuk panel check-in. Bila salinan lokal tersedia: seketika (tanpa jaringan). Bila tidak: dua pembacaan paralel. Hasilnya sama dengan aksi `lookup` di server. */
+export async function loadTenant(row: Pick<OvRow, 'tenant_id' | 'company_name' | 'contact_name' | 'invitation_code'>, cache?: ScanCache | null): Promise<LookupResult> {
   if (!row.invitation_code) return { status: 'inactive', company_name: row.company_name }
   const id = row.tenant_id
+  if (cache) return toResult(row, cache.att.get(id), cache.reps.get(id) || [])
   const [attS, repS] = await Promise.all([getDoc(doc(db, 'attendance', id)), getDocs(query(collection(db, 'representatives'), where('tenant_id', '==', id)))])
-  const a = attS.data()
-  const reps = repS.docs.map(d => ({ id: d.id, ...(d.data() as RepData) })).sort((x, y) => (x.created_at || '').localeCompare(y.created_at || ''))
-  return {
-    status: 'ok',
-    tenant: { id, company_name: row.company_name, contact_name: row.contact_name ?? null },
-    invitation: { id: '', code: row.invitation_code },
-    attendance: a ? { checked_in_at: a.checked_in_at, checked_in_by_name: a.checked_in_by_name ?? null, representative_count: a.representative_count ?? 0, adjusted: a.adjusted_representative_count ?? 0 } : null,
-    reps: reps.map(r => ({ id: r.id, name: r.representative_name, status: r.attendance_status })),
-  }
+  return toResult(row, attS.data() as AttData | undefined, repS.docs.map(d => ({ id: d.id, ...(d.data() as RepData) })))
 }
 
 /** Baris ringkasan satu tenant dari Firestore (dipakai bila daftar `overview` belum termuat di browser). */

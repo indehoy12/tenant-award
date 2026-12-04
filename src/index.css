@@ -24,18 +24,13 @@
   .th { @apply whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
   .td { @apply px-3 py-2.5 text-sm align-middle; }
 }
-@keyframes pop { from { transform: scale(.96); opacity: 0 } to { transform: scale(1); opacity: 1 } }
-.pop { animation: pop .12s ease-out; }
-@keyframes toastin { from { transform: translateY(10px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
-.toast-in { animation: toastin .16s ease-out; }
-@keyframes fadein { from { opacity: 0 } to { opacity: 1 } }
-.fade-in { animation: fadein .12s ease-out; }
-@media (prefers-reduced-motion: reduce) { .pop, .toast-in, .fade-in { animation: none; } }
-@keyframes shimmer { 0% { background-position: -400px 0 } 100% { background-position: 400px 0 } }
-.skel { background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 37%, #e2e8f0 63%); background-size: 800px 100%; animation: shimmer 1.4s infinite linear; border-radius: 6px; }
+/* Semua scrollbar disembunyikan (tetap bisa digulir dengan sentuh, roda mouse, atau touchpad) agar tampilan bersih. */
+* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; background: transparent; }
+/* Tanpa animasi, transisi, atau efek loading: semua perubahan tampil seketika agar terasa ringan dan responsif. */
+*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+.skel { background: #e2e8f0; border-radius: 6px; }
 /* Tipografi & warna mengikuti undangan: judul serif emas di atas navy */
 .gold-text { background: linear-gradient(180deg, #f3dc9a 0%, #d9a94a 55%, #b8822a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .gold-rule { height: 2px; width: 84px; margin-inline: auto; background: linear-gradient(90deg, transparent, #d9a94a, transparent); }
-.invite-bg { background-color: #03194a; background-image: linear-gradient(to bottom, #03194a 0%, #03194a 50%, rgba(3,25,74,0) 80%), url('/brand/scene.jpg'); background-size: 100% 100%, cover; background-position: center, center bottom; background-repeat: no-repeat; }
-.scene-fade { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40%); mask-image: linear-gradient(to bottom, transparent, #000 40%); }
 @media print { aside, header { display: none !important; } }

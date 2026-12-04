@@ -86,7 +86,7 @@ Alur scan dibuat tanpa menunggu server:
 - **Simpan check-in di latar belakang** pada halaman Scan: panel langsung tertutup dan petugas bisa scan tenant berikutnya. Galat jaringan dicoba ulang otomatis; bila tetap gagal muncul peringatan tetap dengan tombol *Coba lagi*. Nama baru memakai id dari browser (`cid`) sehingga percobaan ulang tidak membuat nama ganda.
 - Pencatatan *scan ulang* / *scan gagal* dikirim di latar belakang (aksi `scan_log`), tidak lagi menahan tampilan hasil.
 - Fungsi `checkin` dijaga tetap hangat (ping saat halaman dibuka, tiap 4 menit, dan saat tab aktif kembali).
-- Pustaka kamera (`html5-qrcode`) dimuat saat dibutuhkan; Riwayat Check-in mulai dari 300 catatan (bisa *Muat lebih banyak*); Import tenant tidak lagi membaca seluruh koleksi pada tiap kelompok baris.
+- Pemindai kamera (BarcodeDetector / `jsqr`) dimuat saat dibutuhkan; Riwayat Check-in mulai dari 300 catatan (bisa *Muat lebih banyak*); Import tenant tidak lagi membaca seluruh koleksi pada tiap kelompok baris.
 
 **Langkah setelah deploy (sekali):**
 1. `npm run backfill-scan` — mengisi `token_hash` untuk undangan yang sudah ada (memakai `.env` yang sama dengan Netlify, termasuk `QR_SECRET`). Aman diulang. Tanpa ini scan tetap benar, tetapi scan pertama tiap tenant lewat server.

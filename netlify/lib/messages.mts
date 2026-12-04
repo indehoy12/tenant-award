@@ -1,5 +1,6 @@
 // Isi undangan (email dan WhatsApp) - bahasa Inggris, mengikuti kalimat pada undangan resmi "Gala Dinner Invitation".
 import type { EventRow } from './common.mts'
+import { DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT, DEFAULT_WA, renderTemplate } from '../../shared/template.ts'
 
 const B1 = '\u0001', B2 = '\u0002'   // WhatsApp = *teks*, email = <b>teks</b>
 const time12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
@@ -9,33 +10,20 @@ const BRAND = 'Industropolis Batang', COMMITTEE = 'IBEX 2026 Committee'
 const officialName = (e: EventRow) => /^Industropolis Batang/i.test(e.event_name) ? e.event_name : `${BRAND} ${e.event_name}`
 const fullTitle = (e: EventRow) => `${officialName(e)} Gala Dinner`
 
-export interface PesanInput { tenant: { company_name: string; contact_name: string | null; position?: string | null }; event: EventRow; code: string; link: string; adaGambar: boolean }
+export interface PesanInput { tenant: { company_name: string; contact_name: string | null; position?: string | null }; event: EventRow; code: string; link: string; adaGambar: boolean; kind?: 'email' | 'wa'; tpl?: { tpl_wa?: unknown; tpl_email_subject?: unknown; tpl_email_body?: unknown } }
 
-export function isiPesan({ tenant, event, code, link }: PesanInput) {
-  void code
+/** Isi undangan dari template (Pengaturan › Template Pesan) atau template bawaan sesuai PRD. */
+export function isiPesan({ tenant, event, link, kind = 'email', tpl }: PesanInput) {
   const venue = [event.venue_name, ...(event.venue_address || '').split(/\r?\n/)].map(s => s?.trim()).filter(Boolean) as string[]
-  const teks = [
-    `Dear ${B1}${tenant.contact_name?.trim() || 'Valued Guest'}${B2},`,
-    '',
-    [tenant.position?.trim(), tenant.company_name].filter(Boolean).join('\n'),
-    '',
-    `We are delighted to invite you to join us for the ${B1}${fullTitle(event)}${B2}.`,
-    '',
-    ...(event.event_date ? [`${B1}${dateEn(event.event_date)}${B2}`, ''] : []),
-    ...(event.start_time ? [`Registration opens at ${time12(event.start_time)} WIB.`, ''] : []),
-    ...(venue.length ? [venue.join('\n'), ''] : []),
-    'Please access your official invitation and registration QR Code through the following link:',
-    '',
-    link,
-    '',
-    'Please present your QR Code at the registration desk upon arrival.',
-    '',
-    'We look forward to welcoming you.',
-    '',
-    'Best regards,',
-    COMMITTEE,
-  ].join('\n')
-  return { teks, subject: `Official Invitation \u2014 ${officialName(event)}` }
+  const vars: Record<string, string> = {
+    guest_name: tenant.contact_name?.trim() || 'Valued Guest', position: tenant.position?.trim() || '', company_name: tenant.company_name, invitation_link: link,
+    event_name: officialName(event), event_date: event.event_date ? dateEn(event.event_date) : '', registration_time: event.start_time ? time12(event.start_time) : '',
+    venue: venue.join('\n'), venue_line: venue.join(', '),
+  }
+  const pick = (v: unknown, d: string) => typeof v === 'string' && v.trim() ? v : d
+  const body = renderTemplate(kind === 'wa' ? pick(tpl?.tpl_wa, DEFAULT_WA) : pick(tpl?.tpl_email_body, DEFAULT_EMAIL_BODY), vars)
+  const teks = body.replace(/\*([^*\n]+)\*/g, `${B1}$1${B2}`)
+  return { teks, subject: renderTemplate(pick(tpl?.tpl_email_subject, DEFAULT_EMAIL_SUBJECT), vars).replace(/\s+/g, ' ') }
 }
 
 // Email disamarkan di WhatsApp (ma***@gmail.com) supaya tidak terbuka penuh bila nomor HP ternyata milik orang lain.

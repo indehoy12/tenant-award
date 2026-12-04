@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, XCircle, AlertTriangle, Info, X, Loader2, Inbox, RefreshCw } from 'lucide-react'
+import { Check, XCircle, AlertTriangle, Info, X, Inbox, RefreshCw } from 'lucide-react'
 import { cn } from '../lib/utils'
 import type { SendStatus } from '../lib/types'
 import { ResultFlash, type Flash } from './ResultFlash'
@@ -81,9 +81,8 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [cf, setCf] = useState<(ConfirmOpts & { res: (v: boolean) => void }) | null>(null)
   const [nt, setNt] = useState<(NotifyOpts & { res: () => void }) | null>(null)
   const [flash, setFlash] = useState<Flash | null>(null)
-  const [ld, setLd] = useState<{ n: number; text: string }>({ n: 0, text: '' }), [slow, setSlow] = useState(false)
+  const [ld, setLd] = useState<{ n: number; text: string }>({ n: 0, text: '' })
   const busy = ld.n > 0
-  useEffect(() => { if (!busy) { setSlow(false); return } const id = setTimeout(() => setSlow(true), 350); return () => clearTimeout(id) }, [busy])
 
   const confirm = useCallback((o: ConfirmOpts) => new Promise<boolean>(res => setCf({ ...o, res })), [])
   const notify = useCallback((o: NotifyOpts) => {
@@ -138,8 +137,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
       <ResultFlash flash={flash} onDone={closeFlash} />
       {busy && (
         <div className="fixed inset-0 z-[90] cursor-progress" role="alertdialog" aria-busy="true" aria-label="Memproses">
-          {slow && <div className="fade-in absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-slate-200 bg-white px-4 py-2 shadow-lg"><Loader2 size={16} className="animate-spin text-brand-600" /><span className="text-sm font-medium text-slate-700">{ld.text}</span></div>}
-        </div>
+                  </div>
       )}
     </Ctx.Provider>
   )
@@ -164,7 +162,7 @@ export function SendBadge({ status, channel }: { status: SendStatus; channel: 'e
 }
 
 export const Skeleton = ({ className = '' }: { className?: string }) => <span className={cn('skel block h-4', className)} aria-hidden="true" />
-export const Spinner = ({ className = '' }: { className?: string }) => <Loader2 className={cn('animate-spin', className)} />
+export const Spinner = (_: { className?: string }) => null   // efek loading dihapus
 
 export const EmptyState = ({ text = 'Belum ada data.', icon }: { text?: string; icon?: ReactNode }) =>
   <div className="flex flex-col items-center gap-2 py-10 text-slate-500">{icon || <Inbox size={34} className="text-slate-300" />}<p className="text-sm">{text}</p></div>

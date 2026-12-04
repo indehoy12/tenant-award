@@ -1,9 +1,10 @@
-import { Suspense, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { LayoutDashboard, Building2, Mail, ScanLine, FileBarChart, Users, ShieldCheck, Settings, ChevronsLeft, ChevronsRight, Menu, X, LogOut, KeyRound, ChevronDown, Armchair } from 'lucide-react'
 import { Trophy } from './Brand'
 import { useAuth } from '../lib/auth'
 import { useEvent } from '../lib/event'
+import { warmCol } from '../lib/live'
 import { updatePassword } from 'firebase/auth'
 import { auth } from '../lib/firebase'
 import { ROLE_LABEL, cn } from '../lib/utils'
@@ -30,7 +31,7 @@ export const MENU: Group[] = [
     { label: 'Data Pengguna', to: '/app/pengguna' }, { label: 'Tambah Pengguna', to: '/app/pengguna/tambah' }, { label: 'Role dan Hak Akses', to: '/app/pengguna/role' }] },
   { label: 'Aktivitas Sistem', icon: <ShieldCheck size={18} />, roles: SUP, items: [{ label: 'Audit Log', to: '/app/aktivitas/audit' }, { label: 'Aktivitas Pengguna', to: '/app/aktivitas/pengguna' }] },
   { label: 'Pengaturan', icon: <Settings size={18} />, roles: SUP, items: [
-    { label: 'Pengaturan Acara', to: '/app/pengaturan/acara' }, { label: 'Pengaturan Email', to: '/app/pengaturan/email', roles: SUP },
+    { label: 'Pengaturan Acara', to: '/app/pengaturan/acara' }, { label: 'Template Pesan', to: '/app/pengaturan/template', roles: SUP }, { label: 'Pengaturan Email', to: '/app/pengaturan/email', roles: SUP },
     { label: 'Pengaturan WhatsApp', to: '/app/pengaturan/whatsapp', roles: SUP }, { label: 'Pengaturan Sistem', to: '/app/pengaturan/sistem', roles: SUP }] },
 ]
 
@@ -58,6 +59,14 @@ export function Layout() {
   const groups = MENU.filter(g => !g.roles || (role && g.roles.includes(role))).map(g => ({ ...g, items: g.items.filter(i => !i.roles || (role && i.roles.includes(role))) })).filter(g => g.items.length)
   const logout = async () => { if (await ui.confirm({ title: 'Keluar dari aplikasi?', text: 'Anda perlu login kembali untuk melanjutkan.', okLabel: 'Keluar' })) { await signOut(); nav('/login') } }
   const mini = collapsed && !drawer
+  // Data dimuat di latar belakang sejak masuk, jadi berpindah menu langsung menampilkan isi (tanpa menunggu unduhan per halaman).
+  useEffect(() => {
+    if (!role) return
+    const rel: (() => void)[] = [warmCol('overview'), warmCol('seating_tables'), warmCol('seating_assignments')]
+    let t = 0
+    if (role !== 'petugas') t = window.setTimeout(() => { ['invitations', 'tenants', 'attendance', 'representatives'].forEach(n => rel.push(warmCol(n))) }, 1200)
+    return () => { window.clearTimeout(t); rel.forEach(f => f()) }
+  }, [role])
 
   const side = (
     <aside className={cn('flex h-full flex-col border-r border-slate-200 bg-white', mini ? 'w-[68px]' : 'w-64', drawer && 'pb-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] lg:pb-0')}>

@@ -7,6 +7,20 @@
     <title>Tenant Excellence Awards 2026 · Registrasi</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="theme-color" content="#03194a" />
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin />
+    <script>
+      // Undangan tamu: mulai unduh data & gambar HD sekarang juga, tanpa menunggu JavaScript selesai dimuat.
+      (function () {
+        var m = location.pathname.match(/^\/undangan\/([^/]+)\/?$/); if (!m) return
+        document.documentElement.style.background = '#03194a'
+        try { window.__inv = fetch('/.netlify/functions/invitation-public?token=' + encodeURIComponent(decodeURIComponent(m[1]))) } catch (e) {}
+        var add = function (href, set) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'image'; l.href = href; if (set) { l.setAttribute('imagesrcset', set); l.setAttribute('imagesizes', '(min-width: 520px) 520px, 100vw') } document.head.appendChild(l) }
+        add('/brand/pg1.webp', '/brand/pg1-m.webp 1040w, /brand/pg1.webp 1500w'); add('/brand/pg2.webp', '/brand/pg2-m.webp 1040w, /brand/pg2.webp 1500w')
+        add('/brand/logo-industropolis.webp'); add('/brand/logo-sez.webp'); add('/brand/trophy.webp')
+      })()
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-800 antialiased">
     <div id="root"></div>

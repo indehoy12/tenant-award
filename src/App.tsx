@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './lib/auth'
 import { Layout } from './components/Layout'
-import { Skeleton } from './components/ui'
 import type { Role } from './lib/types'
 import { firebaseReady } from './lib/firebase'
 import Login from './pages/Login'
@@ -19,7 +18,7 @@ const PREFETCH = {
   staff: [() => import('./pages/RegDashboard'), () => import('./pages/Scanner'), () => import('jsqr'), () => import('./pages/Attendance'), () => import('./pages/CheckinHistory')],
   adm: [() => import('./pages/Dashboard'), () => import('./pages/Tenants'), () => import('./pages/InvitationList'), () => import('./pages/GenerateQR'), () => import('./pages/Distribution'), () => import('./pages/Reports'), () => import('./pages/SettingsPage')],
 }
-const Loading = () => <div className="space-y-3 p-6" aria-busy="true" aria-label="Memuat"><Skeleton className="h-7 w-1/3" /><Skeleton className="h-24" /><Skeleton className="h-56" /></div>
+const Loading = () => null   // tanpa kerangka/animasi loading; halaman sudah di-prefetch
 const ADM: Role[] = ['superadmin', 'admin'], SUP: Role[] = ['superadmin'], ALL: Role[] = ['superadmin', 'admin', 'petugas']
 
 function Guard({ roles, children }: { roles: Role[]; children: ReactNode }) {
@@ -33,7 +32,7 @@ export default function App() {
   useEffect(() => {
     if (!role) return
     const list: (() => Promise<unknown>)[] = [...PREFETCH.staff, ...(role !== 'petugas' ? PREFETCH.adm : [])]
-    const ids = list.map((f, i) => window.setTimeout(() => { void f().catch(() => {}) }, 800 + i * 350))
+    const ids = list.map((f, i) => window.setTimeout(() => { void f().catch(() => {}) }, 60 + i * 60))
     return () => ids.forEach(window.clearTimeout)
   }, [role])
   const missing = !firebaseReady   // halaman undangan publik tidak memakai Firebase di browser, jadi tetap bisa dibuka
@@ -67,6 +66,7 @@ export default function App() {
           <Route path="pengguna/role" element={G(SUP, <Roles />)} />
           <Route path="aktivitas/:mode" element={G(SUP, <ActivityPage />)} />
           <Route path="pengaturan/acara" element={G(SUP, <SettingsPage tab="acara" />)} />
+          <Route path="pengaturan/template" element={G(SUP, <SettingsPage tab="template" />)} />
           <Route path="pengaturan/email" element={G(SUP, <SettingsPage tab="email" />)} />
           <Route path="pengaturan/whatsapp" element={G(SUP, <SettingsPage tab="whatsapp" />)} />
           <Route path="pengaturan/sistem" element={G(SUP, <SettingsPage tab="sistem" />)} />

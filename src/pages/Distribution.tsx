@@ -8,8 +8,8 @@ import type { Invitation, TenantRow } from '../lib/types'
 import { DataTable, type Column } from '../components/DataTable'
 import { Alert, PageHeader, SendBadge, useUI } from '../components/ui'
 import { useEvent } from '../lib/event'
-import { dateEn, time12 } from '../components/Brand'
 import { reveal } from './InvitationList'
+import { templateVars, waMessage } from '../lib/tpl'
 
 type Row = TenantRow & { inv: Invitation }
 type Ch = 'email' | 'wa'
@@ -70,10 +70,7 @@ export default function Distribution() {
   /** Distribusi manual: salin tautan / pesan siap tempel (untuk tenant tanpa email & WhatsApp, atau dibagikan lewat PIC). */
   const copy = async (r: Row, withMsg: boolean) => {
     const it = await ui.run(async () => (await reveal([r.inv.id]))[0], { loading: 'Mengambil tautan…', silent: true }); if (!it) return void ui.error('Tautan tidak dapat diambil.')
-    const venue = [ev?.venue_name, ...(ev?.venue_address || '').split(/\r?\n/)].map(x => x?.trim()).filter(Boolean).join('\n')
-    const text = withMsg ? [`Dear ${r.contact_name?.trim() || 'Valued Guest'},`, '', [r.position?.trim(), r.company_name].filter(Boolean).join('\n'), '', 'We are delighted to invite you to join us for the Industropolis Batang Tenant Excellence Awards 2026 Gala Dinner.', '',
-      ...(ev?.event_date ? [dateEn(ev.event_date), ''] : []), ...(ev?.start_time ? [`Registration opens at ${time12(ev.start_time)} WIB.`, ''] : []), ...(venue ? [venue, ''] : []),
-      'Please access your official invitation and registration QR Code through the following link:', '', it.link, '', 'Please present your QR Code at the registration desk upon arrival.', '', 'We look forward to welcoming you.', '', 'Best regards,', 'IBEX 2026 Committee'].join('\n') : it.link
+    const text = withMsg ? waMessage(st.data ?? undefined, templateVars(r, ev, it.link)) : it.link
     try { await navigator.clipboard.writeText(text); void ui.success(withMsg ? 'Pesan undangan disalin' : 'Tautan disalin', r.company_name) } catch { void ui.notify({ type: 'info', sticky: true, title: 'Salin manual', text: <textarea readOnly className="input h-48 text-xs" value={text} onFocus={e => e.currentTarget.select()} /> }) }
   }
   const disabled = !!prog

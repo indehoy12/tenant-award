@@ -1,2 +1,2 @@
-export type Settings = { mail_from_name: string; mail_delay_seconds: number; wa_enabled: boolean; wa_send_image: boolean; wa_delay_seconds: number; usb_scan_suffix: 'enter' | 'idle' }
+export type Settings = { mail_from_name: string; mail_delay_seconds: number; wa_enabled: boolean; wa_send_image: boolean; wa_delay_seconds: number; usb_scan_suffix: 'enter' | 'idle'; tpl_wa?: string | null; tpl_email_subject?: string | null; tpl_email_body?: string | null }
 export const DEFAULT_SETTINGS: Settings = { mail_from_name: 'Industropolis Batang Tenant Excellence Awards', mail_delay_seconds: 20, wa_enabled: true, wa_send_image: true, wa_delay_seconds: 5, usb_scan_suffix: 'enter' }

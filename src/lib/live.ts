@@ -29,16 +29,26 @@ const KOSONG: ColState<never> = { rows: [], loading: false, error: false }
 const AWAL: ColState<never> = { rows: [], loading: true, error: false }
 const NOOP: Entry = { snap: KOSONG, awal: KOSONG, subs: new Set(), unsub: null, timer: undefined, start: () => () => {} }
 
+const colEntry = (name: string, opt: { order?: string; max?: number }) => ambil(`c|${name}|${opt.order || ''}|${opt.max || ''}`, emit => {
+  let last: unknown[] = []
+  const cons = [...(opt.order ? [orderBy(opt.order, 'desc')] : []), ...(opt.max ? [qLimit(opt.max)] : [])]
+  return onSnapshot(query(collection(db, name), ...cons),
+    s => { last = s.docs.map(d => ({ id: d.id, ...d.data() })); emit({ rows: last, loading: false, error: false }) },
+    er => { console.error(`Gagal membaca koleksi ${name}:`, er.code, er.message); emit({ rows: last, loading: false, error: true }) })
+}, AWAL)
+
 /** Data koleksi secara langsung. `enabled=false` tidak membuka koneksi sama sekali (untuk koleksi yang role-nya tidak boleh membaca). */
 export function useCol<T>(name: string, opt: { order?: string; max?: number } = {}, enabled = true): ColState<T> {
-  const e = enabled ? ambil(`c|${name}|${opt.order || ''}|${opt.max || ''}`, emit => {
-    let last: unknown[] = []
-    const cons = [...(opt.order ? [orderBy(opt.order, 'desc')] : []), ...(opt.max ? [qLimit(opt.max)] : [])]
-    return onSnapshot(query(collection(db, name), ...cons),
-      s => { last = s.docs.map(d => ({ id: d.id, ...d.data() })); emit({ rows: last, loading: false, error: false }) },
-      er => { console.error(`Gagal membaca koleksi ${name}:`, er.code, er.message); emit({ rows: last, loading: false, error: true }) })
-  }, AWAL) : NOOP
-  return usePakai<ColState<T>>(e)
+  return usePakai<ColState<T>>(enabled ? colEntry(name, opt) : NOOP)
+}
+
+/** Memanaskan koleksi di latar belakang (tanpa merender ulang apa pun): data sudah siap saat halaman yang memakainya dibuka. Mengembalikan fungsi pelepas. */
+const KEEP = () => {}
+export function warmCol(name: string, opt: { order?: string; max?: number } = {}) {
+  const e = colEntry(name, opt)
+  clearTimeout(e.timer); e.subs.add(KEEP)
+  if (!e.unsub) e.unsub = e.start(s => { e.snap = s; e.subs.forEach(f => f()) })
+  return () => { e.subs.delete(KEEP); if (!e.subs.size) e.timer = setTimeout(() => { if (!e.subs.size) { lepas(e); e.snap = e.awal } }, 45000) }
 }
 
 export interface DocState<T> { data: T | null; loading: boolean; error: boolean }

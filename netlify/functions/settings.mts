@@ -41,6 +41,11 @@ export default (req: Request) => guard(async () => {
     if ('wa_enabled' in p) out.wa_enabled = !!p.wa_enabled
     if ('wa_send_image' in p) out.wa_send_image = !!p.wa_send_image
     if ('usb_scan_suffix' in p) { if (p.usb_scan_suffix !== 'enter' && p.usb_scan_suffix !== 'idle') return json({ error: 'Pengaturan scanner tidak valid.' }, 400); out.usb_scan_suffix = p.usb_scan_suffix }
+    for (const [k, max, needLink] of [['tpl_wa', 2000, true], ['tpl_email_subject', 200, false], ['tpl_email_body', 3000, true]] as const) if (k in p) {
+      const v = typeof p[k] === 'string' ? (p[k] as string).replace(/\r\n/g, '\n').trim().slice(0, max) : ''
+      if (v && needLink && !v.includes('{{invitation_link}}')) return json({ error: 'Template harus memuat {{invitation_link}} agar tamu menerima tautan undangan.' }, 400)
+      out[k] = v || null   // kosong = kembali ke template bawaan
+    }
     if (!Object.keys(out).length) return json({ error: 'Tidak ada perubahan.' }, 400)
     const old = await getSettings(c.db)
     await c.db.collection('settings').doc('main').set({ ...out, updated_by: c.uid, updated_at: nowIso() }, { merge: true })

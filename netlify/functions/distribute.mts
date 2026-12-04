@@ -31,7 +31,7 @@ export default (req: Request) => guard(async () => {
   if (action === 'email') {
     const to = (tenant.company_email || '').trim()
     if (!isEmail(to)) return json({ error: 'Email tenant kosong atau tidak valid. Perbaiki di menu Data Tenant.' }, 400)
-    const { teks, subject } = isiPesan({ tenant, event, code: inv.invitation_code, link, adaGambar: true })
+    const { teks, subject } = isiPesan({ tenant, event, code: inv.invitation_code, link, adaGambar: true, kind: 'email', tpl: set })
     await setStatus('email_status', 'diproses')
     try {
       const resp = await kirimEmail({ to, subject, text: untukTeksBiasa(teks), html: untukHtml(teks, event, 'qr-undangan'),
@@ -53,7 +53,7 @@ export default (req: Request) => guard(async () => {
   if (set.wa_enabled === false) return json({ error: 'Pengiriman WhatsApp dinonaktifkan di Pengaturan WhatsApp.' }, 400)
   if (!fonnteConfigured()) return json({ error: 'Fonnte belum dikonfigurasi. Minta Superadmin mengisi FONNTE_TOKEN di environment variables Netlify.' }, 500)
   const email = (tenant.company_email || '').trim(), arahEmail = isEmail(email)
-  const pesan = (adaGambar: boolean) => untukWA(isiPesan({ tenant, event, code: inv.invitation_code, link, adaGambar }).teks)
+  const pesan = (adaGambar: boolean) => untukWA(isiPesan({ tenant, event, code: inv.invitation_code, link, adaGambar, kind: 'wa', tpl: set }).teks)
   await setStatus('whatsapp_status', 'diproses')
   try {
     let via = 'fonnte', note = '', resp: string | undefined

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, CameraOff, Keyboard, RefreshCw, ScanLine, Search, Usb } from 'lucide-react'
 import { callFn } from '../lib/api'
 import { useOverview, useSettings } from '../lib/data'
+import { useCol } from '../lib/live'
 import { useKeepAwake, useKeepWarm } from '../lib/hooks'
-import { loadTenant, matchScan } from '../lib/scan'
+import { loadTenant, matchScan, type ScanCache } from '../lib/scan'
 import { cn, fmtTime, wait } from '../lib/utils'
 import { parseScanInput } from '../../shared/codes'
 import type { LookupResult } from '../lib/types'
@@ -22,6 +23,15 @@ export default function Scanner() {
   const [msg, setMsg] = useState<Msg | null>(null), [busy, setBusy] = useState(false), [dlg, setDlg] = useState<LookupResult | null>(null), [hist, setHist] = useState<Hist[]>([])
   useKeepWarm('checkin')
   const list = useOverview(), ovRef = useRef(list.data); ovRef.current = list.data   // data tenant realtime: dipakai mencocokkan QR langsung di browser
+  // Kehadiran & daftar nama juga dimuat realtime: panel check-in terbuka seketika setelah scan (tanpa menunggu jaringan).
+  const attC = useCol<{ id: string; checked_in_at: string }>('attendance'), repC = useCol<{ id: string; tenant_id: string; representative_name: string; attendance_status: 'terdaftar' | 'hadir' | 'tidak_hadir' | 'digantikan'; created_at?: string }>('representatives')
+  const cache = useMemo<ScanCache | null>(() => {
+    if (attC.loading || repC.loading || attC.error || repC.error) return null
+    const reps: ScanCache['reps'] = new Map()
+    repC.rows.forEach(r => { const l = reps.get(r.tenant_id); if (l) l.push(r); else reps.set(r.tenant_id, [r]) })
+    return { att: new Map(attC.rows.map(a => [a.id, a])), reps }
+  }, [attC.loading, attC.error, attC.rows, repC.loading, repC.error, repC.rows])
+  const cacheRef = useRef(cache); cacheRef.current = cache
   const locked = useRef(false), last = useRef({ v: '', t: 0 })
   const [jobs, setJobs] = useState<Job[]>([]), jobSeq = useRef(0), saving = useRef(new Map<string, string>())
   useKeepAwake(jobs.length > 0)   // ada data yang belum selesai disimpan: tahan layar dan minta konfirmasi bila tab ditutup
@@ -39,13 +49,13 @@ export default function Scanner() {
       const rows = ovRef.current
       if (tenantId) {
         if (saving.current.has(tenantId)) hold = saving.current.get(tenantId)!
-        else r = await lookupTenant(tenantId, rows?.find(o => o.tenant_id === tenantId))
+        else r = await lookupTenant(tenantId, rows?.find(o => o.tenant_id === tenantId), cacheRef.current)
       } else {
         const m = await matchScan(raw, rows)
         if (m.kind === 'hit') {
           if (saving.current.has(m.row.tenant_id)) hold = saving.current.get(m.row.tenant_id)!
           else {
-            r = await loadTenant(m.row).catch(() => null)
+            r = await loadTenant(m.row, cacheRef.current).catch(() => null)
             if (r?.status === 'ok' && r.attendance) void callFn('checkin', { action: 'scan_log', kind: 'rescan', tenant_id: m.row.tenant_id }).catch(() => {})   // dicatat di latar belakang
           }
         } else if (m.kind === 'incomplete') { r = { status: 'incomplete' }; void callFn('checkin', { action: 'scan_log', kind: 'incomplete', length: raw.trim().length }).catch(() => {}) }
@@ -118,7 +128,7 @@ export default function Scanner() {
     try {
       const tries: MediaStreamConstraints[] = [
         ...(dev ? [{ video: { deviceId: { exact: dev } } }] : []),
-        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } },
         { video: true },
       ]
       let ms: MediaStream | null = null, lastErr: unknown
@@ -129,6 +139,8 @@ export default function Scanner() {
       const v = video.current; if (!v) { ms.getTracks().forEach(t => t.stop()); return }
       v.srcObject = ms; v.setAttribute('playsinline', 'true'); v.muted = true
       await v.play()
+      // fokus otomatis terus-menerus (bila kamera mendukung) agar QR cepat tajam
+      try { void ms.getVideoTracks()[0]?.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {}) } catch { /* tidak didukung */ }
       if (gen !== camGen.current) return
       setScanning(true); setCamBusy(false)
       // daftar kamera (label baru tersedia setelah izin diberikan)
@@ -141,7 +153,7 @@ export default function Scanner() {
       const tick = (t: number) => {
         if (gen !== camGen.current) return
         raf.current = requestAnimationFrame(tick)
-        if (t - lastTick < 120 || busyDet || v.readyState < 2 || !v.videoWidth) return
+        if (t - lastTick < (det ? 33 : 70) || busyDet || v.readyState < 2 || !v.videoWidth) return
         lastTick = t
         if (det) { busyDet = true; det.detect(v).then(r => { if (r[0]?.rawValue) void process(r[0].rawValue, 'camera') }).catch(() => {}).finally(() => { busyDet = false }) }
         else if (jsQR) {

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Minus, Plus, Repeat2, Trash2, UserPlus } from 'lucide-react'
 import { callFn } from '../lib/api'
-import { loadTenant, overviewRow, type OvRow } from '../lib/scan'
+import { loadTenant, overviewRow, type OvRow, type ScanCache } from '../lib/scan'
 import { fmtDateTime, REP_LABEL } from '../lib/utils'
 import type { LookupResult, RepStatus } from '../lib/types'
 import { Alert, Badge, Modal, useUI } from './ui'
@@ -16,11 +16,11 @@ const newCid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
 export interface SavePayload { action: 'save'; tenant_id: string; adjust: number; reason: string; reps: { id: string | null; cid: string | null; name: string; status: RepStatus }[] }
 
 /** Data panel check-in satu tenant. Dibaca langsung dari Firestore (cepat, tanpa cold start); bila gagal, memakai fungsi server seperti sebelumnya. */
-export async function lookupTenant(tenant_id: string, known?: OvRow | null): Promise<LookupResult> {
+export async function lookupTenant(tenant_id: string, known?: OvRow | null, cache?: ScanCache | null): Promise<LookupResult> {
   try {
     const row = known ?? await overviewRow(tenant_id)
     if (!row) return { status: 'inactive' }
-    return await loadTenant(row)
+    return await loadTenant(row, cache)
   } catch { return callFn<LookupResult>('checkin', { action: 'lookup', tenant_id }) }
 }
 
