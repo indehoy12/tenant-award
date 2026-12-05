@@ -14,7 +14,7 @@ export interface ProgrammeItem { time: string; title: string; desc?: string; hig
 export interface Representative { id: string; tenant_id: string; representative_name: string; attendance_status: RepStatus; created_at: string; updated_at: string }
 
 export interface Invitation {
-  id: string; tenant_id: string; invitation_code: string; token_version: number; invitation_url: string | null
+  id: string; tenant_id: string; invitation_code: string; token_version: number; link_key?: string; invitation_url: string | null
   email_status: SendStatus; whatsapp_status: SendStatus; is_active: boolean; created_at: string; updated_at: string
 }
 

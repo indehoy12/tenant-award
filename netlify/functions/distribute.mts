@@ -1,6 +1,6 @@
 // Pengiriman undangan (admin), sama seperti sistem seminar. Email: Gmail SMTP, membawa undangan lengkap + QR. WhatsApp: Fonnte;
 // bila tenant punya email valid, WhatsApp hanya mengarahkan ke email (+ tautan undangan); tanpa email valid, WhatsApp membawa undangan penuh. Aksi: email | wa
-import { json, configError, requireCaller, isResponse, audit, deriveToken, invitationLink, siteUrl, getEvent, getSettings, nowIso, guard } from '../lib/common.mts'
+import { json, configError, requireCaller, isResponse, audit, deriveToken, invitationSlugLink, linkKey, siteUrl, getEvent, getSettings, nowIso, guard } from '../lib/common.mts'
 import { isiPesan, isiPesanArahEmail, untukWA, untukTeksBiasa, untukHtml } from '../lib/messages.mts'
 import { kirimEmail, MailError } from '../lib/mail.mts'
 import { kirimPesan, FonnteError, fonnteConfigured } from '../lib/fonnte.mts'
@@ -22,7 +22,8 @@ export default (req: Request) => guard(async () => {
   if (!event?.event_date || !event.venue_name) return json({ error: 'Informasi acara belum lengkap. Isi tanggal dan nama lokasi di menu Pengaturan Acara sebelum mengirim undangan.' }, 400)
   const set = await getSettings(c.db)
 
-  const token = deriveToken(inv.id, inv.token_version), link = invitationLink(req, token)
+  const token = deriveToken(inv.id, inv.token_version), link = invitationSlugLink(req, tenant, inv.id, inv.token_version)
+  await invRef.update({ link_key: linkKey(inv.id, inv.token_version) })   // kunci tautan (dipakai halaman publik); idempoten
   const png = await QRCode.toBuffer(token, { width: 700, margin: 2 })
   const logRow = (channel: 'email' | 'whatsapp', recipient: string, status: string, resp: string | null, err: string | null) =>
     c.db.collection('distribution_logs').add({ tenant_id: tenant.id, channel, recipient, status, provider_response: resp, error_message: err, sent_by: c.uid, created_at: nowIso() })

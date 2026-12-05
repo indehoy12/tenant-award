@@ -1,6 +1,6 @@
 // Pembuatan undangan + QR unik (admin). Token tidak disimpan: hanya hash-nya (koleksi `tokens`). Aksi: generate | regenerate | reveal
 import { randomUUID } from 'node:crypto'
-import { json, configError, requireCaller, isResponse, audit, deriveToken, hashToken, newCode, invitationLink, siteUrl, BatchWriter, nowIso, guard } from '../lib/common.mts'
+import { json, configError, requireCaller, isResponse, audit, deriveToken, hashToken, newCode, invitationSlugLink, linkKey, siteUrl, BatchWriter, nowIso, guard } from '../lib/common.mts'
 import { scanHash } from '../lib/overview.mts'
 
 const ID_RE = /^[0-9a-f-]{36}$/i
@@ -59,14 +59,19 @@ export default (req: Request) => guard(async () => {
     const ids = (body.ids || []).filter(i => ID_RE.test(i)).slice(0, 200)
     if (!ids.length) return json({ error: 'Tidak ada undangan dipilih.' }, 400)
     const invs = (await db.getAll(...ids.map(i => db.collection('invitations').doc(i)))).filter(s => s.exists && s.data()?.is_active)
-    // quiet = pengambilan di latar belakang oleh browser (prefetch): tanpa nama tenant & tanpa audit; pemakaian nyata (salin/unduh) dicatat browser lewat fungsi activity.
-    if (body.quiet) return json({ items: invs.map(s => { const i = s.data()!, token = deriveToken(s.id, i.token_version); return { id: s.id, code: i.invitation_code as string, token, link: invitationLink(req, token) } }) })
+    // quiet = pengambilan di latar belakang oleh browser (prefetch): tanpa nama tenant di respons & tanpa audit; pemakaian nyata (salin/unduh) dicatat browser lewat fungsi activity.
+    // Nama tenant tetap dibaca untuk menyusun tautan yang mudah dibaca (/undangan/nama-jabatan-perusahaan-kunci).
     const [tens] = await Promise.all([db.getAll(...invs.map(s => db.collection('tenants').doc(s.data()!.tenant_id))),
-      audit(c, 'unduh_qr', 'undangan', `Mengambil ${invs.length} QR Code untuk diunduh`, { new: { jumlah: invs.length } })])   // audit berjalan paralel dengan pembacaan tenant
-    const nama = new Map(tens.map(t => [t.id, (t.data()?.company_name as string) || '']))
+      body.quiet ? Promise.resolve() : audit(c, 'unduh_qr', 'undangan', `Mengambil ${invs.length} QR Code untuk diunduh`, { new: { jumlah: invs.length } })])   // audit berjalan paralel dengan pembacaan tenant
+    const tn = new Map(tens.map(t => [t.id, t.data() || {}]))
+    // Pastikan kunci tautan tersimpan pada undangan (dipakai halaman publik untuk mencari undangan). Undangan lama terisi otomatis di sini.
+    const w = new BatchWriter(db)
+    for (const s of invs) { const i = s.data()!, k = linkKey(s.id, i.token_version); if (i.link_key !== k) await w.update(s.ref, { link_key: k }) }
+    await w.flush()
     const items = invs.map(s => {
-      const i = s.data()!, token = deriveToken(s.id, i.token_version)
-      return { id: s.id, code: i.invitation_code as string, company_name: nama.get(i.tenant_id) || '', token, link: invitationLink(req, token) }
+      const i = s.data()!, token = deriveToken(s.id, i.token_version), t = tn.get(i.tenant_id) || {}
+      const link = invitationSlugLink(req, t, s.id, i.token_version)
+      return body.quiet ? { id: s.id, code: i.invitation_code as string, token, link } : { id: s.id, code: i.invitation_code as string, company_name: (t.company_name as string) || '', token, link }
     })
     return json({ items })
   }

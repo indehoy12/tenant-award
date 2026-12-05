@@ -5,7 +5,7 @@ import { seatLines } from '../lib/seatLabel'
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 const CHECK = 'M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3'
 
-interface Inv { active: boolean; code: string; company_name: string; contact_name: string | null; position?: string | null; seats?: { table: number; seat: number }[]; checked_in_at: string | null
+interface Inv { active: boolean; code: string; qr_token?: string; company_name: string; contact_name: string | null; position?: string | null; seats?: { table: number; seat: number }[]; checked_in_at: string | null
   event: { event_name: string; google_maps_url: string | null } | null }
 
 /** Rasio halaman undangan resmi (A5) */
@@ -66,12 +66,13 @@ const QrPage = ({ d, qr, maps }: { d: Inv | null; qr: string; maps?: string | nu
 export default function PublicInvitation({ token }: { token: string }) {
   const [d, setD] = useState<Inv | null>(null), [err, setErr] = useState(''), [qr, setQr] = useState('')
   useEffect(() => {
-    // QR dibuat langsung dari token di alamat (tanpa menunggu server); data tamu dimuat paralel (permintaan sudah dimulai di index.html)
-    void QRCode.toDataURL(token, { width: 720, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }).then(setQr).catch(() => {})
+    // Tautan lama (token 43 karakter): QR dibuat langsung dari alamat tanpa menunggu server. Tautan baru (nama-jabatan-perusahaan-kunci): isi QR (token yang sama) datang bersama data tamu.
+    if (/^[A-Za-z0-9_-]{43}$/.test(token)) void QRCode.toDataURL(token, { width: 720, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }).then(setQr).catch(() => {})
     const early = (window as unknown as { __inv?: Promise<Response> }).__inv
     ;(early || fetch(`/.netlify/functions/invitation-public?token=${encodeURIComponent(token)}`)).then(async r => {
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Invitation not found.')
       setD(j)
+      if (j.qr_token) void QRCode.toDataURL(j.qr_token, { width: 720, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }).then(setQr).catch(() => {})
     }).catch(e => setErr((e as Error).message))
   }, [token])
   useEffect(() => { if (d?.event) document.title = `Invitation · ${d.event.event_name}` }, [d])

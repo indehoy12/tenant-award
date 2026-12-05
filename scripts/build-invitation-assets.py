@@ -4,8 +4,9 @@
 Hasil:
   public/brand/invitation-base.pdf  PDF dasar 4 halaman (vektor): cover, undangan (slot nama kosong), rundown, template QR
   public/brand/pg{1,2,3}.webp, pg{1,2,3}-m.webp  halaman untuk web (1500px / 1040px), logo & piala kecil dilepas
-  public/brand/logo-industropolis.webp, logo-sez.webp, trophy.webp  overlay HD (alpha)
+  public/brand/logo-{danantara,sez,industropolis}.webp + trophy.webp  overlay HD (alpha); logos.png = strip logo untuk dashboard
 Pakai:  python3 scripts/build-invitation-assets.py /path/IBEX_2026_Invitation.pdf
+Logo resmi: scripts/logos/{danantara,sez,industropolis}-src.png (PNG transparan resolusi tinggi).
 Butuh: pikepdf, opencv-python, numpy, pillow, poppler-utils (pdftoppm, pdfimages)
 """
 import sys, os, subprocess, tempfile, zlib
@@ -17,21 +18,30 @@ tmp = tempfile.mkdtemp()
 subprocess.run(['pdfimages', '-all', SRC, os.path.join(tmp, 'im')], check=True)
 f = lambda n: os.path.join(tmp, n)
 
-def upscale(rgb, a, k):
-    """Perbesar k kali dengan interpolasi bikubik pada warna ter-premultiply + sedikit penajaman tepi (bobot huruf tetap sama dengan aslinya)."""
-    c = np.array(Image.open(rgb).convert('RGB')).astype(np.float32) / 255; m = np.array(Image.open(a).convert('L')).astype(np.float32) / 255
-    h, w = m.shape; pm = c * m[..., None]
-    pmU = cv2.resize(pm, (w * k, h * k), interpolation=cv2.INTER_CUBIC); mU = np.clip(cv2.resize(m, (w * k, h * k), interpolation=cv2.INTER_CUBIC), 0, 1)
-    sharp = np.clip(mU + 0.2 * (mU - cv2.GaussianBlur(mU, (0, 0), k * 0.5)), 0, 1)
-    col = np.clip(pmU / np.maximum(mU[..., None], .02), 0, 1)
-    return Image.fromarray((np.dstack([col, sharp]) * 255 + .5).astype(np.uint8), 'RGBA')
-
-# --- overlay HD (logo 4x, piala asli 400px)
-ind = upscale(f('im-003.png'), f('im-004.png'), 4); sez = upscale(f('im-005.png'), f('im-006.png'), 4)
+# --- logo resmi (PNG transparan resolusi tinggi) -> versi untuk latar navy, dipotong rapat ke bagian yang terlihat
+LOGO_DIR = os.path.join(os.path.dirname(__file__), 'logos')
+def load_logo(name, mode):
+    im = Image.open(os.path.join(LOGO_DIR, name + '-src.png')).convert('RGBA'); a = np.array(im)
+    if name == 'industropolis': a = a[:545]                    # buang baris "Member of Danareksa" (tidak ada di desain undangan)
+    if mode == 'white': a[..., :3] = 255                        # seluruh logo putih
+    elif mode == 'text-white': a[:, 480 if name == 'danantara' else 535:, :3] = 255   # huruf jadi putih, lambang tetap berwarna
+    im = Image.fromarray(a, 'RGBA'); bb = im.getchannel('A').point(lambda v: 255 if v > 24 else 0).getbbox(); im = im.crop(bb)
+    w = 1400; im = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)     # LANCZOS pada RGBA premultiplied agar tepi bersih
+    return im
+def lanczos_rgba(path, name, mode):
+    return load_logo(name, mode)
+dan = load_logo('danantara', 'text-white'); sez = load_logo('sez', 'white'); ind = load_logo('industropolis', 'text-white')
+for im, n in ((dan, 'logo-danantara'), (sez, 'logo-sez'), (ind, 'logo-industropolis')): im.save(os.path.join(OUT, n + '.webp'), lossless=True, quality=100, method=6)
 tro = Image.open(f('im-001.jpg')).convert('RGB'); tro.putalpha(Image.open(f('im-002.png')).convert('L'))
-for im, n in ((ind, 'logo-industropolis'), (sez, 'logo-sez')): im.save(os.path.join(OUT, n + '.webp'), lossless=True, quality=100, method=6)
 tro.save(os.path.join(OUT, 'trophy.webp'), quality=92, method=6)
 tro.save(os.path.join(OUT, 'trophy.png'), optimize=True)
+
+# Kotak logo pada halaman (pt, y dihitung dari ATAS halaman; diukur dari PDF asli, sama di semua halaman). Logo baru dimuat ke kotak yang sama, rata tengah.
+PAGE_H = 595.276
+BOX = {'dan': (54.90, 30.60, 71.46, 18.90), 'sez': (146.52, 29.34, 84.96, 21.42), 'ind': (258.30, 29.16, 98.10, 23.22)}   # x, y, w, h
+def place(im, key):
+    x, y, w, h = BOX[key]; sc = min(w / im.width, h / im.height); pw, ph = im.width * sc, im.height * sc
+    return (x + (w - pw) / 2, PAGE_H - (y + (h - ph) / 2) - ph, pw, ph)     # x, y(bawah, sistem PDF), lebar, tinggi
 
 # --- PDF dasar
 pdf = pikepdf.open(SRC)
@@ -41,7 +51,15 @@ def rgba_xobj(im):
     sm = pdf.make_stream(zlib.compress(a.tobytes(), 9)); sm.Type = pikepdf.Name.XObject; sm.Subtype = pikepdf.Name.Image; sm.Width, sm.Height = im.size; sm.ColorSpace = pikepdf.Name.DeviceGray; sm.BitsPerComponent = 8; sm.Filter = pikepdf.Name.FlateDecode
     x = pdf.make_stream(zlib.compress(rgb.tobytes(), 9)); x.Type = pikepdf.Name.XObject; x.Subtype = pikepdf.Name.Image; x.Width, x.Height = im.size; x.ColorSpace = pikepdf.Name.DeviceRGB; x.BitsPerComponent = 8; x.Filter = pikepdf.Name.FlateDecode; x.SMask = sm
     return x
-X_IND, X_SEZ, X_TRO = rgba_xobj(ind), rgba_xobj(sez), rgba_xobj(tro)
+X_DAN, X_SEZ, X_IND, X_TRO = rgba_xobj(dan), rgba_xobj(sez), rgba_xobj(ind), rgba_xobj(tro)
+LOGOS = (('dan', pikepdf.Name('/LogoDan'), X_DAN, dan), ('sez', pikepdf.Name('/LogoSez'), X_SEZ, sez), ('ind', pikepdf.Name('/LogoInd'), X_IND, ind))
+I = pikepdf.ContentStreamInstruction; OP = pikepdf.Operator
+def logo_ops():
+    out = []
+    for key, nm, _, im in LOGOS:
+        x, y, w, h = place(im, key)
+        out += [I([], OP('q')), I([w, 0, 0, h, x, y], OP('cm')), I([nm], OP('Do')), I([], OP('Q'))]
+    return out
 
 # Slot nama pada halaman 2: hapus teks placeholder "Guest Name" (blok ber-clip gradasi emas) dan "Company Name"
 def find_placeholders(ops):
@@ -73,20 +91,29 @@ for pn, p in enumerate(pdf.pages):
         elif s == 'cm': st[-1] = mul([float(x) for x in o], st[-1])
         elif s == 'Do':
             n = str(o[0]); w, h = int(xo[n].Width), int(xo[n].Height); c = st[-1]
-            if (w, h) == (315, 81): xo[n] = X_IND
-            elif (w, h) == (236, 59): xo[n] = X_SEZ
-            elif (w, h) == (181, 181): xo[n] = X_TRO
+            if (w, h) == (181, 181): xo[n] = X_TRO
             elif (w, h) == (400, 400): xo[n] = X_TRO
             elif (w, h) == (1086, 1448): IMG.setdefault(pn, n)
+    # Logo lama (Danantara = path vektor, SEZ & Industropolis = gambar kecil) dibuang: dari akhir blok judul (ET) sampai akhir blok vektor Danantara.
+    di = next(i for i, (o, op) in enumerate(ops) if str(op) == 'Do' and (int(xo[str(o[0])].Width), int(xo[str(o[0])].Height)) == (315, 81))
+    a0 = max(i for i in range(di) if str(ops[i][1]) == 'ET') + 1; a1 = next(i for i in range(di, len(ops)) if str(ops[i][1]) == 'q'); d = 0
+    for a2 in range(a1, len(ops)):
+        d += {'q': 1, 'Q': -1}.get(str(ops[a2][1]), 0)
+        if d == 0: break
+    assert str(ops[a0][1]) == 'q', 'struktur halaman berubah'
+    if str(ops[a2 + 1][1]) == 'Q': a2 += 1   # penutup 'q' pembuka blok logo (q di a0 menutup di sini)
+    ops = ops[:a0] + logo_ops() + ops[a2 + 1:]
+    for _, nm, xobj, _im in LOGOS: xo[nm] = xobj
     if pn == 1:
-        drop = find_placeholders(ops); ops = [x for i, x in enumerate(ops) if i not in drop]; p.Contents = pdf.make_stream(pikepdf.unparse_content_stream(ops))
+        drop = find_placeholders(ops); ops = [x for i, x in enumerate(ops) if i not in drop]
+    p.Contents = pdf.make_stream(pikepdf.unparse_content_stream(ops))
 # satu salinan background untuk semua halaman (hemat ±1,1 MB)
 bg0 = pdf.pages[0].Resources.XObject[IMG[0]]
 for pn in (1, 2): pdf.pages[pn].Resources.XObject[IMG[pn]] = bg0
 
 # Halaman 4: template QR = halaman 2 tanpa teks/judul/piala, hanya background + logo
 src = pdf.pages[1]; ops = pikepdf.parse_content_stream(src)
-keep = [x for i, x in enumerate(ops) if (i < 24) or (79 <= i <= 570)]
+keep = ops[:24] + logo_ops()
 depth = 0
 for o, op in keep:
     if str(op) == 'q': depth += 1
@@ -97,7 +124,7 @@ pdf.save(os.path.join(OUT, 'invitation-base.pdf'), compress_streams=True, object
 
 # --- gambar halaman untuk web: render langsung dari PDF dasar (halaman 1-4 = cover, undangan, rundown, QR); teks vektor tetap tajam, logo & piala HD sudah menyatu
 for pg, name in ((1, '1'), (2, '2'), (3, '3'), (4, 'qr')):
-    for W, suf, q in ((1800, '', 90), (1200, '-m', 86)):
+    for W, suf, q in ((2400, '', 94), (1400, '-m', 90)):
         subprocess.run(['pdftoppm', '-f', str(pg), '-l', str(pg), '-scale-to-x', str(W), '-scale-to-y', '-1', '-png', '-singlefile', os.path.join(OUT, 'invitation-base.pdf'), f(f'w{name}-{W}')], check=True)
         _im = Image.open(f(f'w{name}-{W}.png')).convert('RGB'); _px = _im.load(); _w, _h = _im.size
         for _k in (2, 1, 0):   # tepi hasil render bisa berwarna putih 1px: salin piksel tetangga agar menyatu dengan navy

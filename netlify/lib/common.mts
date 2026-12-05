@@ -83,6 +83,30 @@ export const newCode = () => {
 export const siteUrl = (req: Request) => (process.env.SITE_URL || process.env.URL || new URL(req.url).origin).replace(/\/$/, '')
 export const invitationLink = (req: Request, token: string) => `${siteUrl(req)}/undangan/${token}`
 
+/** Tautan undangan yang mudah dibaca: /undangan/<nama>-<jabatan>-<perusahaan>-<kunci>. Hanya <kunci> (10 karakter acak, diturunkan dari rahasia server)
+ *  yang dipakai untuk mencari undangan; bagian nama hanya hiasan, jadi mengubah data tenant tidak mematikan tautan yang sudah dikirim.
+ *  Kunci ikut berubah saat QR dibuat ulang, sehingga tautan lama otomatis tidak berlaku (sama seperti QR lama). Isi QR sendiri tetap token. */
+const KEY_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789'
+export const KEY_RE = /^[a-z2-9]{10}$/
+export const linkKey = (invitationId: string, version: number) => {
+  const h = createHmac('sha256', process.env.QR_SECRET || '').update(`link:${invitationId}:${version}`).digest()
+  return Array.from({ length: 10 }, (_, i) => KEY_CHARS[h[i] % KEY_CHARS.length]).join('')
+}
+export const slugify = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' dan ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+export function invitationSlug(t: { contact_name?: string | null; position?: string | null; company_name?: string | null }, key: string) {
+  let base = ''
+  for (const p of [String(t.contact_name || '').split(',')[0], t.position, t.company_name].map(x => slugify(String(x || ''))).filter(Boolean)) {   // gelar setelah koma ("Budi, S.T.") tidak dipakai
+    const next = base ? `${base}-${p}` : p
+    if (next.length > 70) { if (!base) base = next.slice(0, 70).replace(/-+$/, ''); break }   // terlalu panjang: berhenti di kata terakhir yang masih muat
+    base = next
+  }
+  let slug = `${base || 'undangan'}-${key}`
+  if (slug.length === 43) slug = `u-${slug}`   // jangan pernah sepanjang token QR (43) supaya tidak tertukar
+  return slug
+}
+export const invitationSlugLink = (req: Request, t: Parameters<typeof invitationSlug>[0], invitationId: string, version: number) =>
+  `${siteUrl(req)}/undangan/${invitationSlug(t, linkKey(invitationId, version))}`
+
 /** Modul yang tidak ditampilkan kepada Admin biasa (hanya Superadmin). Disimpan sebagai penanda pada tiap catatan audit. */
 const SUPER_ONLY_MODULES = ['pengguna', 'pengaturan_sistem', 'auth']
 export const adminVisible = (module: string) => !SUPER_ONLY_MODULES.includes(module)
