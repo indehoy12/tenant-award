@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { collection, doc, limit as qLimit, onSnapshot, orderBy, query, type Unsubscribe } from 'firebase/firestore'
 import { db } from './firebase'
+import { clearLinks } from './links'
 
 // Penyimpanan data langsung (realtime) yang DIPAKAI BERSAMA, seperti pada sistem seminar: satu koleksi hanya didengarkan sekali walau dipakai
 // beberapa halaman sekaligus, dan tetap hidup 45 detik setelah halaman ditutup. Setelah pembacaan awal, Firestore hanya mengirim dokumen yang BERUBAH,
@@ -23,7 +24,7 @@ function usePakai<T>(e: Entry): T {
   return useSyncExternalStore(sub, () => e.snap as T)
 }
 /** Dipanggil saat keluar akun: semua data dilepas supaya akun berikutnya tidak melihat data akun sebelumnya. */
-export function resetLive() { store.forEach(e => { clearTimeout(e.timer); lepas(e); e.snap = e.awal }); store.clear() }
+export function resetLive() { clearLinks(); store.forEach(e => { clearTimeout(e.timer); lepas(e); e.snap = e.awal }); store.clear() }
 
 const KOSONG: ColState<never> = { rows: [], loading: false, error: false }
 const AWAL: ColState<never> = { rows: [], loading: true, error: false }

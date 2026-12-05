@@ -8,7 +8,7 @@ import type { Invitation, TenantRow } from '../lib/types'
 import { DataTable, type Column } from '../components/DataTable'
 import { Alert, PageHeader, SendBadge, useUI } from '../components/ui'
 import { useEvent } from '../lib/event'
-import { reveal } from './InvitationList'
+import { getLink, useLinkPrefetch } from '../lib/links'
 import { templateVars, waMessage } from '../lib/tpl'
 
 type Row = TenantRow & { inv: Invitation }
@@ -22,6 +22,7 @@ export default function Distribution() {
   const stop = useRef(false)
   useKeepAwake(!!prog)
   const rows: Row[] = (q.data || []).flatMap(t => { const i = t.invitations?.find(x => x.is_active); return i ? [{ ...t, inv: i }] : [] })
+  useLinkPrefetch(rows.map(r => r.inv))
   const ok = (r: Row, ch: Ch) => ch === 'email' ? validEmail(r.company_email || '') : validWa(r.whatsapp_number || '')
   // Email dikirim dulu. WhatsApp menyusul setelah email terkirim; tenant tanpa email valid tidak menunggu (WhatsApp-nya membawa undangan penuh).
   const emailSent = (r: Row) => r.inv.email_status === 'diterima'
@@ -69,7 +70,7 @@ export default function Distribution() {
   ]
   /** Distribusi manual: salin tautan / pesan siap tempel (untuk tenant tanpa email & WhatsApp, atau dibagikan lewat PIC). */
   const copy = async (r: Row, withMsg: boolean) => {
-    const it = await ui.run(async () => (await reveal([r.inv.id]))[0], { loading: 'Mengambil tautan…', silent: true }); if (!it) return void ui.error('Tautan tidak dapat diambil.')
+    let it; try { it = await getLink(r.inv, { action: 'salin_tautan', text: `${withMsg ? 'Menyalin pesan' : 'Menyalin tautan'} undangan ${r.company_name}` }) } catch { return void ui.error('Tautan tidak dapat diambil.') }
     const text = withMsg ? waMessage(st.data ?? undefined, templateVars(r, ev, it.link)) : it.link
     try { await navigator.clipboard.writeText(text); void ui.success(withMsg ? 'Pesan undangan disalin' : 'Tautan disalin', r.company_name) } catch { void ui.notify({ type: 'info', sticky: true, title: 'Salin manual', text: <textarea readOnly className="input h-48 text-xs" value={text} onFocus={e => e.currentTarget.select()} /> }) }
   }

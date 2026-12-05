@@ -1,7 +1,7 @@
 // Data tenant dan perwakilan (admin). Semua perubahan dicatat ke audit log / riwayat perwakilan di sini (pengganti pemicu SQL).
 // Aksi: create | update | delete | rep_add | rep_rename | rep_status | rep_delete | import_chunk | import_log
 import { randomUUID } from 'node:crypto'
-import { json, configError, requireCaller, isResponse, auditRow, auditData, audit, nowIso, guard, HttpError, BatchWriter, siteUrl, type Caller } from '../lib/common.mts'
+import { json, configError, requireCaller, isResponse, auditRow, auditData, audit, nowIso, guard, HttpError, BatchWriter, siteUrl, deriveToken, hashToken, newCode, type Caller } from '../lib/common.mts'
 import { newInvitation } from '../lib/invite.mts'
 import { overviewDoc, syncTenant, type RepDoc } from '../lib/overview.mts'
 import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
@@ -43,22 +43,34 @@ async function create(c: Caller, b: Record<string, unknown>, base: string) {
   const row = clean((b.row || {}) as Record<string, unknown>); if (typeof row === 'string') return json({ error: row }, 400)
   const id = randomUUID(), ts = nowIso(), names = repNames(b.reps), db = c.db
   const doc = { id, ...row, name_key: nameKey(row.company_name), created_at: ts, updated_at: ts, deleted_at: null }
-  await db.runTransaction(async tx => {
-    const dup = await tx.get(db.collection('tenants').where('name_key', '==', doc.name_key))
-    if (dup.docs.some(d => !d.data().deleted_at)) throw new HttpError(DUP, 409)
-    tx.set(db.collection('tenants').doc(id), doc)
-  })
-  const w = new BatchWriter(db), reps: RepDoc[] = [], inv = await newInvitation(db, w, id, base)   // undangan + QR + tautan langsung dibuat
-  for (const n of names) {
-    const rid = randomUUID(), r: RepDoc = { id: rid, tenant_id: id, representative_name: n, attendance_status: 'terdaftar', created_at: ts, updated_at: ts, created_by: c.uid, updated_by: c.uid }
-    reps.push(r); await w.set(db.collection('representatives').doc(rid), { ...r })
-    await w.set(db.collection('rep_logs').doc(), { tenant_id: id, representative_id: rid, activity_type: 'tambah', old_name: null, new_name: n, old_status: null, new_status: 'terdaftar', reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
+  // Semuanya (cek duplikat nama, cek kode unik, tenant, undangan, token, perwakilan, overview, audit) dalam SATU transaksi:
+  // dua pembacaan paralel + satu commit, jauh lebih cepat daripada langkah berurutan. Kode bentrok (sangat jarang) diulang dengan kode baru.
+  const invId = randomUUID(), token = deriveToken(invId, 1), tokenHash = hashToken(token)
+  const reps: RepDoc[] = names.map(n => ({ id: randomUUID(), tenant_id: id, representative_name: n, attendance_status: 'terdaftar', created_at: ts, updated_at: ts, created_by: c.uid, updated_by: c.uid }))
+  let code = ''
+  for (let attempt = 0; ; attempt++) {
+    code = newCode()
+    try {
+      await db.runTransaction(async tx => {
+        const [dup, clash] = await Promise.all([tx.get(db.collection('tenants').where('name_key', '==', doc.name_key)), tx.get(db.collection('invitations').where('invitation_code', '==', code).limit(1))])
+        if (dup.docs.some(d => !d.data().deleted_at)) throw new HttpError(DUP, 409)
+        if (!clash.empty) throw new CodeClash()
+        tx.set(db.collection('tenants').doc(id), doc)
+        tx.set(db.collection('invitations').doc(invId), { id: invId, tenant_id: id, invitation_code: code, token_version: 1, invitation_url: base, email_status: 'belum', whatsapp_status: 'belum', is_active: true, created_at: ts, updated_at: ts })
+        tx.set(db.collection('tokens').doc(tokenHash), { invitation_id: invId, token_version: 1 })
+        for (const r of reps) {
+          tx.set(db.collection('representatives').doc(r.id), { ...r })
+          tx.set(db.collection('rep_logs').doc(), { tenant_id: id, representative_id: r.id, activity_type: 'tambah', old_name: null, new_name: r.representative_name, old_status: null, new_status: 'terdaftar', reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
+        }
+        tx.set(db.collection('overview').doc(id), overviewDoc(id, doc, code, null, reps, tokenHash))
+        tx.set(db.collection('activity_logs').doc(), auditData(c, 'insert', 'tenant', 'tenants insert', { new: { ...row, perwakilan: names.length ? names : undefined } }))
+      })
+      break
+    } catch (e) { if (e instanceof CodeClash && attempt < 19) continue; if (e instanceof CodeClash) throw new HttpError('Gagal membuat kode undangan unik. Coba lagi.', 500); throw e }
   }
-  await w.set(db.collection('overview').doc(id), overviewDoc(id, doc, inv.code, null, reps, inv.tokenHash))
-  await w.flush()
-  await auditRow(c, 'tenant', 'tenants', 'insert', null, { ...row, perwakilan: names.length ? names : undefined })
-  return json({ ok: true, id, code: inv.code })
+  return json({ ok: true, id, code })
 }
+class CodeClash extends Error {}
 
 async function update(c: Caller, b: Record<string, unknown>) {
   const id = String(b.id || ''); if (!ID_RE.test(id)) return json({ error: 'Tenant tidak valid.' }, 400)
@@ -70,9 +82,8 @@ async function update(c: Caller, b: Record<string, unknown>) {
     if (key !== o.name_key) { const dup = await tx.get(db.collection('tenants').where('name_key', '==', key)); if (dup.docs.some(d => d.id !== id && !d.data().deleted_at)) throw new HttpError(DUP, 409) }
     tx.update(ref, { ...row, name_key: key, updated_at: nowIso() }); return o
   })
-  await syncTenant(db, id)
   const pick = (o: Record<string, unknown>) => Object.fromEntries(Object.keys(row).map(k => [k, o[k] ?? null]))
-  await auditRow(c, 'tenant', 'tenants', 'update', pick(old), pick(row as unknown as Record<string, unknown>))
+  await Promise.all([syncTenant(db, id), auditRow(c, 'tenant', 'tenants', 'update', pick(old), pick(row as unknown as Record<string, unknown>))])
   return json({ ok: true })
 }
 
@@ -85,8 +96,8 @@ async function remove(c: Caller, b: Record<string, unknown>) {
   const w = new BatchWriter(db)
   await w.update(ref, { deleted_at: ts, updated_at: ts })
   for (const i of invs.docs) await w.update(i.ref, { is_active: false, updated_at: ts })
-  await w.flush(); await syncTenant(db, id)
-  await audit(c, 'delete', 'tenant', 'tenants delete', { old: { company_name: o.company_name, company_email: o.company_email ?? null, whatsapp_number: o.whatsapp_number ?? null }, new: { deleted_at: ts } })
+  await w.flush()
+  await Promise.all([syncTenant(db, id), audit(c, 'delete', 'tenant', 'tenants delete', { old: { company_name: o.company_name, company_email: o.company_email ?? null, whatsapp_number: o.whatsapp_number ?? null }, new: { deleted_at: ts } })])
   return json({ ok: true })
 }
 
@@ -99,9 +110,8 @@ async function rep(c: Caller, b: Record<string, unknown>) {
     if (!ID_RE.test(tid) || !name) return json({ error: 'Nama perwakilan wajib diisi.' }, 400)
     const t = (await db.collection('tenants').doc(tid).get()).data(); if (!t || t.deleted_at) return json({ error: 'Tenant tidak ditemukan.' }, 404)
     const id = randomUUID(), r = { id, tenant_id: tid, representative_name: name, attendance_status: 'terdaftar', created_at: ts, updated_at: ts, created_by: c.uid, updated_by: c.uid }
-    await db.collection('representatives').doc(id).set(r)
-    await log(tid, id, 'tambah', { new_name: name, new_status: 'terdaftar' }); await syncTenant(db, tid)
-    await auditRow(c, 'perwakilan', 'tenant_representatives', 'insert', null, r)
+    await Promise.all([db.collection('representatives').doc(id).set(r), log(tid, id, 'tambah', { new_name: name, new_status: 'terdaftar' }), auditRow(c, 'perwakilan', 'tenant_representatives', 'insert', null, r)])
+    await syncTenant(db, tid)
     return json({ ok: true, id })
   }
   const id = String(b.id || ''); if (!ID_RE.test(id)) return json({ error: 'Perwakilan tidak valid.' }, 400)

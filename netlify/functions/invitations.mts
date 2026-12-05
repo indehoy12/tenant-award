@@ -9,7 +9,7 @@ export default (req: Request) => guard(async () => {
   if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
   const cfg = configError(); if (cfg) return cfg
   const c = await requireCaller(req, ['superadmin', 'admin']); if (isResponse(c)) return c
-  const body = await req.json().catch(() => ({})) as { action?: string; tenantIds?: string[]; all?: boolean; invitationId?: string; ids?: string[] }
+  const body = await req.json().catch(() => ({})) as { action?: string; tenantIds?: string[]; all?: boolean; invitationId?: string; ids?: string[]; quiet?: boolean }
   const base = `${siteUrl(req)}/undangan`, db = c.db
 
   if (body.action === 'generate') {
@@ -59,13 +59,15 @@ export default (req: Request) => guard(async () => {
     const ids = (body.ids || []).filter(i => ID_RE.test(i)).slice(0, 200)
     if (!ids.length) return json({ error: 'Tidak ada undangan dipilih.' }, 400)
     const invs = (await db.getAll(...ids.map(i => db.collection('invitations').doc(i)))).filter(s => s.exists && s.data()?.is_active)
-    const tens = await db.getAll(...invs.map(s => db.collection('tenants').doc(s.data()!.tenant_id)))
+    // quiet = pengambilan di latar belakang oleh browser (prefetch): tanpa nama tenant & tanpa audit; pemakaian nyata (salin/unduh) dicatat browser lewat fungsi activity.
+    if (body.quiet) return json({ items: invs.map(s => { const i = s.data()!, token = deriveToken(s.id, i.token_version); return { id: s.id, code: i.invitation_code as string, token, link: invitationLink(req, token) } }) })
+    const [tens] = await Promise.all([db.getAll(...invs.map(s => db.collection('tenants').doc(s.data()!.tenant_id))),
+      audit(c, 'unduh_qr', 'undangan', `Mengambil ${invs.length} QR Code untuk diunduh`, { new: { jumlah: invs.length } })])   // audit berjalan paralel dengan pembacaan tenant
     const nama = new Map(tens.map(t => [t.id, (t.data()?.company_name as string) || '']))
     const items = invs.map(s => {
       const i = s.data()!, token = deriveToken(s.id, i.token_version)
       return { id: s.id, code: i.invitation_code as string, company_name: nama.get(i.tenant_id) || '', token, link: invitationLink(req, token) }
     })
-    await audit(c, 'unduh_qr', 'undangan', `Mengambil ${items.length} QR Code untuk diunduh`, { new: { jumlah: items.length } })
     return json({ items })
   }
   return json({ error: 'Aksi tidak dikenal.' }, 400)

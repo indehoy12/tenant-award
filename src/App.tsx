@@ -32,7 +32,7 @@ export default function App() {
   useEffect(() => {
     if (!role) return
     const list: (() => Promise<unknown>)[] = [...PREFETCH.staff, ...(role !== 'petugas' ? PREFETCH.adm : [])]
-    const ids = list.map((f, i) => window.setTimeout(() => { void f().catch(() => {}) }, 60 + i * 60))
+    const ids = list.map((f, i) => window.setTimeout(() => { void f().catch(() => {}) }, 10 + i * 35))
     return () => ids.forEach(window.clearTimeout)
   }, [role])
   const missing = !firebaseReady   // halaman undangan publik tidak memakai Firebase di browser, jadi tetap bisa dibuka

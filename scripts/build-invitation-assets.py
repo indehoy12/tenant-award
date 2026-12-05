@@ -95,30 +95,13 @@ keep += [pikepdf.ContentStreamInstruction([], pikepdf.Operator('Q'))] * max(dept
 pdf.pages.append(pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=src.MediaBox, Resources=src.Resources, Contents=pdf.make_stream(pikepdf.unparse_content_stream(keep)))))
 pdf.save(os.path.join(OUT, 'invitation-base.pdf'), compress_streams=True, object_stream_mode=pikepdf.ObjectStreamMode.generate)
 
-# --- gambar halaman untuk web: logo/piala kecil dilepas (di-overlay lagi lewat HTML), teks tetap tajam dari vektor
-cl = pikepdf.open(os.path.join(OUT, 'invitation-base.pdf'))
-rm = {0: {(315, 81), (236, 59)}, 1: {(315, 81), (236, 59), (181, 181)}, 2: {(315, 81), (236, 59), (181, 181)}}
-for pn in range(3):
-    p = cl.pages[pn]; ops = pikepdf.parse_content_stream(p)
-    # logo dan piala kecil sudah diganti XObject hi-res; cari berdasarkan posisi (cm) lalu buang
-    st = [[1, 0, 0, 1, 0, 0]]; out = []
-    for o, op in ops:
-        s = str(op)
-        if s == 'q': st.append(st[-1][:])
-        elif s == 'Q' and len(st) > 1: st.pop()
-        elif s == 'cm': st[-1] = mul([float(x) for x in o], st[-1])
-        elif s == 'Do':
-            x = p.Resources.XObject[o[0]]
-            if x.objgen in (X_IND.objgen, X_SEZ.objgen) or (x.objgen == X_TRO.objgen and not (pn == 0)): continue
-        out.append((o, op))
-    p.Contents = cl.make_stream(pikepdf.unparse_content_stream(out))
-cl.save(f('web.pdf'))
-for i in (1, 2, 3):
-    for W, suf, q in ((1500, '', 84), (1040, '-m', 82)):
-        subprocess.run(['pdftoppm', '-f', str(i), '-l', str(i), '-scale-to-x', str(W), '-scale-to-y', '-1', '-png', '-singlefile', f('web.pdf'), f(f'r{i}-{W}')], check=True)
-        _im = Image.open(f(f'r{i}-{W}.png')).convert('RGB'); _px = _im.load(); _w, _h = _im.size
-        for _k in (2, 1, 0):   # tepi hasil render PDF bisa berwarna putih 1px: salin piksel tetangga agar tepi selalu menyatu dengan navy
+# --- gambar halaman untuk web: render langsung dari PDF dasar (halaman 1-4 = cover, undangan, rundown, QR); teks vektor tetap tajam, logo & piala HD sudah menyatu
+for pg, name in ((1, '1'), (2, '2'), (3, '3'), (4, 'qr')):
+    for W, suf, q in ((1800, '', 90), (1200, '-m', 86)):
+        subprocess.run(['pdftoppm', '-f', str(pg), '-l', str(pg), '-scale-to-x', str(W), '-scale-to-y', '-1', '-png', '-singlefile', os.path.join(OUT, 'invitation-base.pdf'), f(f'w{name}-{W}')], check=True)
+        _im = Image.open(f(f'w{name}-{W}.png')).convert('RGB'); _px = _im.load(); _w, _h = _im.size
+        for _k in (2, 1, 0):   # tepi hasil render bisa berwarna putih 1px: salin piksel tetangga agar menyatu dengan navy
             for _x in range(_w): _px[_x, _k] = _px[_x, 3]
             for _y in range(_h): _px[_w - 1 - _k, _y] = _px[_w - 4, _y]; _px[_k, _y] = _px[3, _y]
-        _im.save(os.path.join(OUT, f'pg{i}{suf}.webp'), quality=q, method=6)
+        _im.save(os.path.join(OUT, f'pg{name}{suf}.webp'), quality=q, method=6)
 print('selesai ->', os.path.abspath(OUT))

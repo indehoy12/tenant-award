@@ -24,6 +24,12 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# Gambar halaman undangan (nama file tetap): simpan di browser 1 hari, lalu perbarui diam-diam di latar belakang. Kunjungan berikutnya langsung tampil.
+[[headers]]
+  for = "/brand/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
 [[headers]]
   for = "/*"
   [headers.values]

@@ -4,6 +4,7 @@ import { callFn } from '../lib/api'
 import { downloadBlob } from '../lib/utils'
 import { useTenants } from '../lib/data'
 import { qrPng, reveal } from './InvitationList'
+import { getLink, useLinkPrefetch } from '../lib/links'
 import { DataTable, type Column } from '../components/DataTable'
 import { Alert, Badge, PageHeader, useUI } from '../components/ui'
 import type { TenantRow } from '../lib/types'
@@ -11,7 +12,9 @@ import type { TenantRow } from '../lib/types'
 export default function GenerateQR() {
   const ui = useUI(), q = useTenants()
   const [sel, setSel] = useState<Set<string>>(new Set())
-  const all = q.data || [], hasInv = (t: TenantRow) => !!t.invitations?.some(i => i.is_active)
+  const all = q.data || []
+  useLinkPrefetch(all.flatMap(t => t.invitations?.filter(i => i.is_active) || []))
+  const hasInv = (t: TenantRow) => !!t.invitations?.some(i => i.is_active)
   const pending = all.filter(t => !hasInv(t))
   const generate = async (ids?: string[]) => {
     const n = ids ? ids.length : pending.length; if (!n) return void ui.notify({ type: 'info', title: 'Tidak ada yang perlu dibuat', text: 'Semua tenant sudah memiliki undangan.' })
@@ -23,7 +26,7 @@ export default function GenerateQR() {
   }
   const copy = async (t: TenantRow) => {
     const inv = t.invitations?.find(i => i.is_active); if (!inv) return
-    const it = await ui.run(async () => (await reveal([inv.id]))[0], { loading: 'Mengambil tautan…', silent: true }); if (!it) return void ui.error('Tautan tidak dapat diambil.')
+    let it; try { it = await getLink(inv, { action: 'salin_tautan', text: `Menyalin tautan ${t.company_name}` }) } catch { return void ui.error('Tautan tidak dapat diambil.') }
     try { await navigator.clipboard.writeText(it.link); void ui.success('Tautan undangan disalin', t.company_name) } catch { void ui.notify({ type: 'info', sticky: true, title: 'Salin tautan', text: <span className="break-all select-all text-xs">{it.link}</span> }) }
   }
   const zip = async () => {
