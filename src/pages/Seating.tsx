@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Armchair, Maximize2, Minimize2, Pencil, Plus, Search, Shuffle, Trash2, ZoomIn, ZoomOut, ArrowLeftRight, X } from 'lucide-react'
+import { Armchair, Download, Eraser, FileUp, Maximize2, Minimize2, Pencil, Plus, Search, Shuffle, Trash2, TriangleAlert, ZoomIn, ZoomOut, ArrowLeftRight, X } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useCol } from '../lib/live'
 import { useTenants } from '../lib/data'
@@ -7,6 +7,8 @@ import { layout, seatFn, seatId, seatText, useSeating, type SeatAsg, type SeatTa
 import type { AttendanceOverview, Representative, TenantRow } from '../lib/types'
 import { cn } from '../lib/utils'
 import { DataTable, type Column } from '../components/DataTable'
+import { ImportTablesModal, downloadTables } from '../components/ImportTablesModal'
+import { DENAH_ASPECT, DENAH_DECOR, denahPos, tableGroup, type TableGroup } from '../../shared/denah'
 import { Alert, Badge, Field, Modal, PageHeader, StatCard, useUI } from '../components/ui'
 
 type Tab = 'denah' | 'alokasi' | 'meja'
@@ -32,6 +34,7 @@ export default function Seating({ tab }: { tab: Tab }) {
       <StatCard label="Teralokasi" value={st.used} tone="green" /><StatCard label="Cadangan" value={st.reserved} tone="amber" /><StatCard label="Kosong" value={st.free} tone="gray" />
     </div>
     {s.error && <div className="mb-4"><Alert tone="error">Data seating gagal dimuat. Periksa koneksi atau hak akses, lalu muat ulang.</Alert></div>}
+    {admin && s.orphans.length > 0 && <Orphans n={s.orphans.length} />}
     {tab === 'denah' && <Denah s={s} admin={admin} />}
     {tab === 'alokasi' && <Alokasi s={s} />}
     {tab === 'meja' && <Meja s={s} />}
@@ -39,14 +42,45 @@ export default function Seating({ tab }: { tab: Tab }) {
 }
 type S = ReturnType<typeof useSeating>
 
+/** Kursi yang tenant-nya sudah tidak ada (sisa reset / hapus tenant lama). Disembunyikan dari angka dan denah; admin bisa membersihkannya permanen. */
+function Orphans({ n }: { n: number }) {
+  const ui = useUI()
+  const go = async () => { if (await ui.confirm({ title: 'Bersihkan kursi tanpa tenant?', okLabel: 'Bersihkan', danger: true, text: <>{n} kursi yang tenant-nya sudah tidak ada akan dikosongkan permanen. Kursi tenant yang masih ada dan kursi cadangan tidak disentuh.</> })) await ui.run(() => seatFn<{ removed: number }>({ action: 'cleanup' }), { loading: 'Membersihkan…', success: 'Kursi tanpa tenant dibersihkan' }) }
+  return <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <TriangleAlert size={18} className="shrink-0" /><span className="min-w-0 flex-1"><b>{n} kursi</b> masih tercatat untuk tenant yang sudah dihapus. Kursi ini tidak dihitung dan tidak tampil di denah.</span>
+    <button className="btn btn-secondary btn-sm" onClick={() => void go()}><Eraser size={14} /> Bersihkan</button>
+  </div>
+}
+
 /* ------------------------------------------------------------------ Denah */
+/** Warna meja per kelompok (legenda sheet EO): ungu = VIP/Direksi/Forkopimda/Juri, hijau toska = Industri & BPSP, biru = Komersial & Gedung Pengelola. */
+const TONE: Record<TableGroup, { bg: string; soft: string; strong: string; dot: string; name: string }> = {
+  vip: { bg: 'bg-violet-100 text-violet-950', soft: 'border-violet-300', strong: 'border-violet-700', dot: 'bg-violet-300', name: 'VIP, Direksi, Forkopimda & Dewan Juri' },
+  industri: { bg: 'bg-teal-100 text-teal-950', soft: 'border-teal-300', strong: 'border-teal-700', dot: 'bg-teal-300', name: 'Tenant Industri & BPSP' },
+  komersial: { bg: 'bg-sky-100 text-sky-950', soft: 'border-sky-300', strong: 'border-sky-700', dot: 'bg-sky-300', name: 'Tenant Komersial & Gedung Pengelola' },
+  lain: { bg: 'bg-white text-slate-700', soft: 'border-slate-300', strong: 'border-slate-600', dot: 'bg-slate-200', name: 'Lainnya' },
+}
+const box = (r: { x: number; y: number; w: number; h: number }) => ({ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` })
+
 function Denah({ s, admin }: { s: S; admin: boolean }) {
-  const [zoom, setZoom] = useState(1), [q, setQ] = useState(''), [open, setOpen] = useState<number | null>(null), [fs, setFs] = useState(false), box = useRef<HTMLDivElement>(null)
-  const arrived = useArrived(), pos = useMemo(() => layout(s.tables), [s.tables])
+  const [zoom, setZoom] = useState(1), [q, setQ] = useState(''), [open, setOpen] = useState<number | null>(null), [fs, setFs] = useState(false), ref = useRef<HTMLDivElement>(null)
+  const arrived = useArrived(), { pos, unplaced } = useMemo(() => layout(s.tables), [s.tables]), D = DENAH_DECOR
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = useMemo(() => { if (!words.length) return null; const h = new Set<number>(); s.asg.forEach(a => { const t = `${a.company_name || ''} ${a.label || ''} meja ${a.table_no}`.toLowerCase(); if (words.every(w => t.includes(w))) h.add(a.table_no) }); s.tables.forEach(t => { if (words.every(w => `meja ${t.number} ${t.label || ''} ${t.host || ''}`.toLowerCase().includes(w))) h.add(t.number) }); return h }, [words.join(' '), s.asg, s.tables])  // eslint-disable-line
-  const toggleFs = async () => { try { if (document.fullscreenElement) { await document.exitFullscreen(); setFs(false) } else { await box.current?.requestFullscreen(); setFs(true) } } catch { /* tidak didukung */ } }
-  const size = s.tables.length > 30 ? 7 : s.tables.length > 14 ? 8.5 : 10
+  const hit = useMemo(() => { if (!words.length) return null; const h = new Set<number>(); s.asg.forEach(a => { const t = `${a.company_name || ''} ${a.label || ''} meja ${a.table_no}`.toLowerCase(); if (words.every(w => t.includes(w))) h.add(a.table_no) }); s.tables.forEach(t => { if (words.every(w => `meja ${t.number} ${t.label || ''} ${t.host || ''} ${t.category || ''}`.toLowerCase().includes(w))) h.add(t.number) }); return h }, [words.join(' '), s.asg, s.tables])  // eslint-disable-line
+  const toggleFs = async () => { try { if (document.fullscreenElement) { await document.exitFullscreen(); setFs(false) } else { await ref.current?.requestFullscreen(); setFs(true) } } catch { /* tidak didukung */ } }
+  const size = 8.4   // garis tengah meja, % lebar kanvas (7 kolom + FOH + panggung)
+  const groups = [...new Set(s.tables.map(t => tableGroup(t.category)))]
+  const tableBtn = (t: SeatTable, style?: React.CSSProperties, d = size) => {
+    const seats = s.by.get(t.number), used = seats?.size || 0, arr = [...(seats?.values() || [])].filter(arrived).length, full = used >= t.capacity, dim = hit && !hit.has(t.number), tone = TONE[tableGroup(t.category)]
+    return <button key={t.id} onClick={() => setOpen(t.number)} aria-label={`Meja ${t.number}${t.category ? `, ${t.category}` : ''}, ${used} dari ${t.capacity} kursi terisi`} title={`Meja ${t.number}${t.category ? ` · ${t.category}` : ''}${t.label ? ` · ${t.label}` : ''}`}
+      className={cn('absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full leading-none shadow-sm transition focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-300', tone.bg,
+        full ? `border-[3px] border-solid ${tone.strong}` : used ? `border-2 border-solid ${tone.soft}` : `border-2 border-dashed ${tone.soft}`, hit?.has(t.number) && 'ring-4 ring-gold-400', dim && 'opacity-25')}
+      style={{ ...style, width: `${d}%`, aspectRatio: '1' }}>
+      <span className="font-bold" style={{ fontSize: `${d * 0.36}cqw` }}>{t.number}</span>
+      <span className="opacity-80" style={{ fontSize: `${d * 0.19}cqw` }}>{used}/{t.capacity}</span>
+      {arr > 0 && <span className="absolute -right-[6%] -top-[6%] flex items-center justify-center rounded-full bg-emerald-500 font-bold text-white" style={{ width: `${d * 0.34}cqw`, height: `${d * 0.34}cqw`, fontSize: `${d * 0.19}cqw` }}>{arr}</span>}
+    </button>
+  }
   return <>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <div className="relative min-w-[220px] flex-1 sm:max-w-sm"><Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="input !pl-9" type="search" placeholder="Cari tamu, perusahaan, atau nomor meja…" aria-label="Cari tamu" value={q} onChange={e => setQ(e.target.value)} /></div>
@@ -58,26 +92,27 @@ function Denah({ s, admin }: { s: S; admin: boolean }) {
         <button className="btn btn-secondary btn-sm" aria-label="Layar penuh" onClick={() => void toggleFs()}>{fs ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
       </div>
     </div>
-    <div ref={box} className={cn('card overflow-auto bg-slate-50 p-2 sm:p-3', fs && '!rounded-none !border-0')} style={{ maxHeight: fs ? '100dvh' : 'min(72dvh, 760px)' }}>
-      {s.loading ? <div className="skel h-96" /> : !s.tables.length ? <p className="p-10 text-center text-sm text-slate-500">Belum ada meja.{admin ? ' Buat meja di menu Manajemen Meja.' : ' Hubungi admin.'}</p> :
-        <div className="relative mx-auto select-none rounded-xl border border-slate-200 bg-white" style={{ width: `${zoom * 100}%`, minWidth: 560, aspectRatio: '1.3', containerType: 'inline-size' }}>
-          <div className="absolute left-[22%] right-[22%] top-[2%] flex h-[8%] items-center justify-center rounded-b-2xl bg-brand-900 font-display tracking-[0.3em] text-gold-300" style={{ fontSize: '1.7cqw' }}>PANGGUNG</div>
-          <div className="absolute bottom-[2%] left-[6%] flex h-[5%] w-[12%] items-center justify-center rounded-md bg-slate-200 font-semibold text-slate-600" style={{ fontSize: '1.4cqw' }}>FOH</div>
-          <div className="absolute bottom-0 left-[38%] flex h-[6%] w-[24%] items-center justify-center bg-rose-600/90 font-semibold tracking-widest text-white" style={{ fontSize: '1.3cqw' }}>KARPET MERAH</div>
-          {s.tables.map(t => {
-            const p = pos.get(t.id)!, seats = s.by.get(t.number), used = seats?.size || 0, arr = [...(seats?.values() || [])].filter(arrived).length, full = used >= t.capacity, dim = hit && !hit.has(t.number)
-            return <button key={t.id} onClick={() => setOpen(t.number)} aria-label={`Meja ${t.number}, ${used} dari ${t.capacity} kursi terisi`}
-              className={cn('absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border-2 leading-none shadow-sm transition focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-300',
-                full ? 'border-brand-700 bg-brand-900 text-white' : used ? 'border-gold-500 bg-gold-100 text-slate-900' : 'border-slate-300 bg-white text-slate-700', hit?.has(t.number) && 'ring-4 ring-gold-400', dim && 'opacity-25')}
-              style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${size}%`, aspectRatio: '1' }}>
-              <span className="font-bold" style={{ fontSize: `${size * 0.36}cqw` }}>{t.number}</span>
-              <span className="opacity-80" style={{ fontSize: `${size * 0.19}cqw` }}>{used}/{t.capacity}</span>
-              {arr > 0 && <span className="absolute -right-[6%] -top-[6%] flex items-center justify-center rounded-full bg-emerald-500 font-bold text-white" style={{ width: `${size * 0.34}cqw`, height: `${size * 0.34}cqw`, fontSize: `${size * 0.19}cqw` }}>{arr}</span>}
-            </button>
-          })}
+    <div ref={ref} className={cn('card overflow-auto bg-slate-50 p-2 sm:p-3', fs && '!rounded-none !border-0')} style={{ maxHeight: fs ? '100dvh' : 'min(74dvh, 780px)' }}>
+      {s.loading ? <div className="skel h-96" /> : !s.tables.length ? <p className="p-10 text-center text-sm text-slate-500">Belum ada meja.{admin ? ' Import atau buat meja di menu Manajemen Meja.' : ' Hubungi admin.'}</p> :
+        <div className="relative mx-auto select-none rounded-xl border border-slate-200 bg-white" style={{ width: `${zoom * 100}%`, minWidth: 820, aspectRatio: String(DENAH_ASPECT), containerType: 'inline-size' }}>
+          {D.cols.map(c => <span key={c.col} className="absolute -translate-x-1/2 whitespace-nowrap font-medium text-slate-400" style={{ left: `${c.x}%`, top: `${D.head / 2}%`, transform: 'translate(-50%, -50%)', fontSize: '1cqw' }}>{c.col === 1 ? 'Kolom 1 · dekat panggung' : `Kolom ${c.col}`}</span>)}
+          <div className="absolute flex items-center justify-center rounded-md bg-slate-200 font-semibold text-slate-600" style={{ ...box(D.foh), fontSize: '1.3cqw' }}>FOH</div>
+          <div className="absolute flex items-center justify-center rounded-md bg-slate-300 font-semibold tracking-widest text-slate-700" style={{ ...box(D.band), fontSize: '1.1cqw' }}>BAND</div>
+          <div className="absolute flex items-center justify-center rounded-md bg-brand-900 font-display font-semibold text-gold-300" style={{ ...box(D.stage), fontSize: '1.7cqw', writingMode: 'vertical-rl', letterSpacing: '0.35em' }}>PANGGUNG · LED</div>
+          <div className="absolute flex items-center justify-center bg-rose-500/90 font-semibold tracking-widest text-white" style={{ ...box(D.carpetH), fontSize: '1.1cqw' }}>KARPET MERAH  →  menuju panggung</div>
+          <div className="absolute flex items-center justify-center bg-rose-300/80 font-semibold text-rose-900" style={{ ...box(D.carpetV), fontSize: '1.1cqw', writingMode: 'vertical-rl' }}>Karpet vertikal</div>
+          {s.tables.filter(t => pos.has(t.id)).map(t => { const p = pos.get(t.id)!; return tableBtn(t, { left: `${p.x}%`, top: `${p.y}%` }) })}
         </div>}
     </div>
-    <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500"><span>◯ kosong</span><span className="text-gold-700">◉ sebagian terisi</span><span className="text-brand-700">● penuh</span><span className="text-emerald-600">● lencana hijau = sudah hadir</span></p>
+    {unplaced.length > 0 && <div className="mt-3 rounded-lg border border-dashed border-slate-300 p-3"><p className="mb-2 text-xs text-slate-500">Meja berikut belum punya posisi di denah{admin ? ' (isi Posisi X/Y di Manajemen Meja)' : ''}:</p>
+      <div className="relative flex flex-wrap gap-2">{unplaced.map(t => { const used = s.by.get(t.number)?.size || 0; return <button key={t.id} className="btn btn-secondary btn-sm" onClick={() => setOpen(t.number)}>Meja {t.number} <span className="text-slate-500">{used}/{t.capacity}</span></button> })}</div></div>}
+    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+      {groups.map(g => <span key={g} className="inline-flex items-center gap-1.5"><i className={cn('inline-block h-3 w-3 rounded-full border', TONE[g].dot, TONE[g].soft)} />{TONE[g].name}</span>)}
+      <span className="inline-flex items-center gap-1.5"><i className="inline-block h-3 w-3 rounded-full border-2 border-dashed border-slate-400" />kosong</span>
+      <span className="inline-flex items-center gap-1.5"><i className="inline-block h-3 w-3 rounded-full border-2 border-slate-400" />sebagian terisi</span>
+      <span className="inline-flex items-center gap-1.5"><i className="inline-block h-3 w-3 rounded-full border-[3px] border-slate-700" />penuh</span>
+      <span className="inline-flex items-center gap-1.5 text-emerald-700"><i className="inline-block h-3 w-3 rounded-full bg-emerald-500" />lencana hijau = sudah hadir</span>
+    </div>
     {open != null && <TableModal s={s} no={open} admin={admin} onClose={() => setOpen(null)} />}
   </>
 }
@@ -192,7 +227,7 @@ function TenantSeats({ s, tenant, arrived, onClose }: { s: S; tenant: TenantRow;
 
 /* ------------------------------------------------------------------ Manajemen meja */
 function Meja({ s }: { s: S }) {
-  const ui = useUI(), [edit, setEdit] = useState<Partial<SeatTable> | null>(null), [seed, setSeed] = useState(false)
+  const ui = useUI(), [edit, setEdit] = useState<Partial<SeatTable> | null>(null), [seed, setSeed] = useState(false), [imp, setImp] = useState(false), [clr, setClr] = useState(false)
   const used = (t: SeatTable) => s.by.get(t.number)?.size || 0
   const del = async (t: SeatTable) => { if (await ui.confirm({ title: `Hapus meja ${t.number}?`, danger: true, okLabel: 'Hapus', text: 'Meja hanya bisa dihapus bila tidak ada tamu di dalamnya.' })) await ui.run(() => seatFn({ action: 'table_delete', number: t.number }), { loading: 'Menghapus…', success: 'Meja dihapus' }) }
   const cols: Column<SeatTable>[] = [
@@ -201,15 +236,20 @@ function Meja({ s }: { s: S }) {
     { key: 'c', header: 'Kapasitas', sort: t => t.capacity, render: t => t.capacity },
     { key: 'u', header: 'Terisi', sort: t => used(t), render: t => <Badge tone={used(t) >= t.capacity ? 'green' : used(t) ? 'amber' : 'gray'}>{used(t)} / {t.capacity}</Badge> },
     { key: 'h', header: 'Host', render: t => t.host || '-' },
-    { key: 'p', header: 'Posisi (X, Y %)', render: t => t.x != null && t.y != null ? `${t.x}, ${t.y}` : <span className="text-slate-400">otomatis</span> },
+    { key: 'p', header: 'Posisi (X, Y %)', render: t => t.x != null && t.y != null ? `${t.x}, ${t.y}` : denahPos(t.number) ? <span className="text-slate-400">otomatis (denah EO)</span> : <span className="text-amber-600">belum diposisikan</span> },
   ]
   return <>
     <div className="mb-4 flex flex-wrap gap-2"><button className="btn btn-primary" onClick={() => setEdit({ number: (s.tables.at(-1)?.number || 0) + 1, capacity: s.tables.at(-1)?.capacity || 6, category: 'Tenant' })}><Plus size={16} /> Tambah meja</button>
-      <button className="btn btn-secondary" onClick={() => setSeed(true)}>Buat meja awal…</button></div>
+      <button className="btn btn-secondary" onClick={() => setImp(true)}><FileUp size={16} /> Import XLSX</button>
+      <button className="btn btn-secondary" onClick={() => void downloadTables(s.tables)}><Download size={16} /> {s.tables.length ? 'Unduh daftar meja' : 'Unduh template'}</button>
+      <button className="btn btn-secondary" onClick={() => setSeed(true)}>Buat meja awal…</button>
+      {(s.asg.length > 0 || s.orphans.length > 0) && <button className="btn btn-ghost text-rose-600" onClick={() => setClr(true)}><Eraser size={16} /> Kosongkan semua kursi</button>}</div>
     <DataTable rows={s.tables} columns={cols} rowKey={t => t.id} loading={s.loading} searchText={t => `meja ${t.number} ${t.label || ''} ${t.category || ''} ${t.host || ''}`} initialSort={{ key: 'n', dir: 'asc' }} empty="Belum ada meja. Gunakan “Buat meja awal”."
       actions={t => <><button className="btn btn-secondary btn-sm" onClick={() => setEdit(t)}><Pencil size={14} /> Ubah</button><button className="btn btn-ghost btn-sm text-rose-600" aria-label={`Hapus meja ${t.number}`} onClick={() => void del(t)}><Trash2 size={14} /></button></>} />
     {edit && <TableForm init={edit} exists={s.tables.some(t => t.number === edit.number && !edit.id)} onClose={() => setEdit(null)} />}
     {seed && <SeedModal onClose={() => setSeed(false)} />}
+    {imp && <ImportTablesModal tables={s.tables} used={s.by} onClose={() => setImp(false)} />}
+    {clr && <ClearModal onClose={() => setClr(false)} />}
   </>
 }
 
@@ -227,6 +267,15 @@ function TableForm({ init, onClose }: { init: Partial<SeatTable>; exists: boolea
       <Field label="Posisi X (%)" htmlFor="tf-x" hint="0–100 dari kiri. Kosongkan = otomatis."><input id="tf-x" type="number" min={0} max={100} className="input" value={f.x} onChange={e => set('x', e.target.value)} /></Field>
       <Field label="Posisi Y (%)" htmlFor="tf-y" hint="0–100 dari atas (panggung di atas)."><input id="tf-y" type="number" min={0} max={100} className="input" value={f.y} onChange={e => set('y', e.target.value)} /></Field>
     </div>
+  </Modal>
+}
+
+function ClearModal({ onClose }: { onClose: () => void }) {
+  const ui = useUI(), [w, setW] = useState('')
+  const go = async () => { const ok = await ui.run(() => seatFn({ action: 'clear_seats', confirm: w }), { loading: 'Mengosongkan…', success: 'Semua kursi dikosongkan' }); if (ok) onClose() }
+  return <Modal size="sm" title="Kosongkan semua kursi?" onClose={onClose} footer={<><button className="btn btn-secondary" onClick={onClose}>Batal</button><button className="btn btn-danger" disabled={w.trim().toUpperCase() !== 'KOSONGKAN'} onClick={() => void go()}>Kosongkan</button></>}>
+    <div className="space-y-3 text-sm text-slate-600"><p>Semua tamu dan kursi cadangan dilepas dari meja. <b>Meja, tenant, dan QR tetap ada.</b> Berguna sebelum import data tamu ulang.</p>
+      <Field label="Ketik KOSONGKAN untuk melanjutkan" htmlFor="cl-w"><input id="cl-w" className="input" value={w} onChange={e => setW(e.target.value)} autoComplete="off" /></Field></div>
   </Modal>
 }
 

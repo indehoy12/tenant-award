@@ -26,7 +26,7 @@ def load_logo(name, mode):
     if mode == 'white': a[..., :3] = 255                        # seluruh logo putih
     elif mode == 'text-white': a[:, 480 if name == 'danantara' else 535:, :3] = 255   # huruf jadi putih, lambang tetap berwarna
     im = Image.fromarray(a, 'RGBA'); bb = im.getchannel('A').point(lambda v: 255 if v > 24 else 0).getbbox(); im = im.crop(bb)
-    w = 1400; im = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)     # LANCZOS pada RGBA premultiplied agar tepi bersih
+    # resolusi penuh dari file sumber (tidak diperkecil) agar logo tajam di PDF; lihat juga scripts/upgrade-logos.py
     return im
 def lanczos_rgba(path, name, mode):
     return load_logo(name, mode)

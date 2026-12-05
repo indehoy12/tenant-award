@@ -1,10 +1,8 @@
 // Seating (admin): meja + kursi + alokasi. Satu kursi = satu dokumen `seating_assignments` dengan ID tetap (TABLE-05-SEAT-02), sehingga
 // satu kursi mustahil terisi dua kali; semua perubahan memakai transaksi Firestore dan dicatat ke `seating_logs`.
-// Aksi: table_save | table_delete | seed | assign | unassign | move | auto
+// Aksi: table_save | table_delete | table_import | seed | assign | unassign | move | auto | reserve_import | cleanup | clear_seats
 import { json, configError, requireCaller, isResponse, audit, nowIso, guard, HttpError, BatchWriter, type Caller } from '../lib/common.mts'
-
-const pad = (n: number) => String(n).padStart(2, '0')
-const tid = (n: number) => `TABLE-${pad(n)}`, sid = (t: number, s: number) => `${tid(t)}-SEAT-${pad(s)}`
+import { tid, sid, seatProblem } from '../../shared/seatcheck.ts'
 const ID_RE = /^[0-9a-f-]{36}$/i
 const num = (v: unknown, min: number, max: number, what: string) => { const n = Math.floor(Number(v)); if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(`${what} harus antara ${min} dan ${max}.`, 400); return n }
 const txt = (v: unknown, max: number) => { const s = String(v ?? '').trim().slice(0, max); return s || null }
@@ -24,6 +22,10 @@ export default (req: Request) => guard(async () => {
     case 'unassign': return unassign(c, b)
     case 'move': return move(c, b)
     case 'auto': return auto(c, b)
+    case 'table_import': return tableImport(c, b)
+    case 'reserve_import': return reserveImport(c, b)
+    case 'cleanup': return cleanup(c)
+    case 'clear_seats': return clearSeats(c, b)
   }
   return json({ error: 'Aksi tidak dikenal.' }, 400)
 })
@@ -155,4 +157,83 @@ async function auto(c: Caller, b: Record<string, unknown>) {
   })
   await log(c, 'susun_otomatis', { ...res, keep }); await audit(c, 'insert', 'seating', `Susun otomatis: ${res.seated} kursi terisi, ${res.unplaced} belum tertampung`, { new: { ...res, keep } })
   return json({ ok: true, ...res })
+}
+
+/** Import meja dari XLSX (bertahap, maks. 30 meja per panggilan). Nomor yang sudah ada diperbarui, yang belum ada dibuat.
+ *  Kapasitas tidak boleh lebih kecil dari kursi yang sudah terisi (baris itu ditolak, baris lain tetap diproses). */
+export async function tableImport(c: Caller, b: Record<string, unknown>) {
+  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 30) as Record<string, unknown>[], db = c.db, ts = nowIso()   // maks. 30: batas query `in` Firestore
+  if (!rows.length) return json({ created: 0, updated: 0, failed: [] })
+  const failed: { number: number; reason: string }[] = [], clean: { number: number; label: string | null; category: string | null; capacity: number; host: string | null; x: number | null; y: number | null }[] = [], seen = new Set<number>()
+  for (const r of rows) {
+    const n = Math.floor(Number(r.number))
+    try {
+      const number = num(r.number, 1, 200, 'Nomor meja'), capacity = num(r.capacity, 1, 30, 'Kapasitas')
+      if (seen.has(number)) throw new HttpError('Nomor meja ganda di file.', 400)
+      seen.add(number)
+      clean.push({ number, label: txt(r.label, 80), category: txt(r.category, 60), capacity, host: txt(r.host, 120), x: coord(r.x), y: coord(r.y) })
+    } catch (e) { failed.push({ number: Number.isFinite(n) ? n : 0, reason: e instanceof HttpError ? e.message : 'Data tidak valid.' }) }
+  }
+  let created = 0, updated = 0, txFailed: { number: number; reason: string }[] = []
+  if (clean.length) await db.runTransaction(async tx => {
+    created = 0; updated = 0; const rejected: { number: number; reason: string }[] = []   // transaksi bisa diulang: hitung ulang dari nol
+    const refs = clean.map(t => db.collection('seating_tables').doc(tid(t.number)))
+    const [have, used] = await Promise.all([tx.getAll(...refs), tx.get(db.collection('seating_assignments').where('table_no', 'in', clean.map(t => t.number)))])
+    const top = new Map<number, number>(); used.docs.forEach(d => { const x = d.data(); top.set(x.table_no, Math.max(top.get(x.table_no) || 0, x.seat_no)) })
+    clean.forEach((t, i) => {
+      const exists = have[i].exists
+      if (exists && t.capacity < (top.get(t.number) || 0)) { rejected.push({ number: t.number, reason: `Kursi ${top.get(t.number)} masih terisi; kapasitas tidak boleh di bawah itu.` }); return }
+      tx.set(refs[i], exists ? { ...t, updated_at: ts } : { id: refs[i].id, ...t, created_at: ts, updated_at: ts }, { merge: true })
+      exists ? updated++ : created++
+    })
+    txFailed = rejected
+  })
+  failed.push(...txFailed)
+  await log(c, 'meja_import', { dibuat: created, diubah: updated, gagal: failed.length }); await audit(c, 'insert', 'seating', `Import meja: ${created} baru, ${updated} diperbarui, ${failed.length} gagal`, { new: { dibuat: created, diubah: updated, gagal: failed.length, file: txt(b.file, 200) } })
+  return json({ created, updated, failed })
+}
+
+/** Import kursi cadangan (bertahap, maks. 100 kursi per panggilan). Kursi yang sudah cadangan dilewati; kursi yang sudah berisi tamu ditolak. */
+export async function reserveImport(c: Caller, b: Record<string, unknown>) {
+  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 100) as Record<string, unknown>[], db = c.db, ts = nowIso()
+  if (!rows.length) return json({ ok: 0, skipped: 0, failed: [] })
+  const tables = new Map((await db.collection('seating_tables').get()).docs.map(d => [d.data().number as number, d.data().capacity as number]))
+  const want = rows.map(r => ({ table: Math.floor(Number(r.table)), seat: Math.floor(Number(r.seat)) }))
+  const valid = want.filter(s => Number.isFinite(s.table) && Number.isFinite(s.seat) && s.table >= 1 && s.seat >= 1)
+  const taken = new Map<string, { tenant_id?: string | null; kind?: string }>()
+  const refs = valid.map(s => db.collection('seating_assignments').doc(sid(s.table, s.seat)))
+  if (refs.length) for (const d of await db.getAll(...refs)) if (d.exists) taken.set(d.id, d.data() as { tenant_id?: string | null; kind?: string })
+  const w = new BatchWriter(db), failed: { table: number; seat: number; reason: string }[] = [], claimed = new Set<string>(); let ok = 0, skipped = 0
+  for (const s of want) {
+    const id = sid(s.table, s.seat), t = taken.get(id)
+    if (!(s.table >= 1 && s.seat >= 1)) { failed.push({ ...s, reason: 'Nomor meja/kursi tidak valid.' }); continue }
+    if (t?.kind === 'reserved' || claimed.has(id)) { skipped++; continue }
+    const bad = seatProblem([s], tables, taken, new Set()); if (bad) { failed.push({ ...s, reason: bad }); continue }
+    claimed.add(id); ok++
+    await w.set(db.collection('seating_assignments').doc(id), { id, table_no: s.table, seat_no: s.seat, kind: 'reserved', tenant_id: null, company_name: null, representative_id: null, label: 'Cadangan', created_at: ts, updated_at: ts })
+  }
+  await w.flush()
+  await log(c, 'cadangan_import', { dibuat: ok, dilewati: skipped, gagal: failed.length }); await audit(c, 'insert', 'seating', `Import kursi cadangan: ${ok} kursi, ${skipped} dilewati, ${failed.length} gagal`, { new: { dibuat: ok, dilewati: skipped, gagal: failed.length } })
+  return json({ ok, skipped, failed })
+}
+
+/** Membersihkan kursi "yatim": kursi yang tenant-nya sudah tidak ada / sudah dihapus (sisa reset atau hapus tenant lama). Kursi cadangan tidak disentuh. */
+export async function cleanup(c: Caller) {
+  const db = c.db
+  const [tn, as] = await Promise.all([db.collection('tenants').get(), db.collection('seating_assignments').get()])
+  const alive = new Set(tn.docs.filter(d => !d.data().deleted_at).map(d => d.id)), w = new BatchWriter(db); let removed = 0
+  for (const d of as.docs) { const x = d.data(); if (x.kind === 'assigned' && (!x.tenant_id || !alive.has(x.tenant_id))) { await w.delete(d.ref); removed++ } }
+  await w.flush()
+  if (removed) { await log(c, 'bersihkan_yatim', { dihapus: removed }); await audit(c, 'delete', 'seating', `Membersihkan ${removed} kursi tanpa tenant`, { old: { dihapus: removed } }) }
+  return json({ ok: true, removed })
+}
+
+/** Mengosongkan SEMUA kursi (tamu + cadangan). Meja tetap ada. Dipakai sebelum import ulang. */
+export async function clearSeats(c: Caller, b: Record<string, unknown>) {
+  if (String(b.confirm || '').trim().toUpperCase() !== 'KOSONGKAN') return json({ error: 'Ketik KOSONGKAN untuk melanjutkan.' }, 400)
+  const db = c.db, as = await db.collection('seating_assignments').get(), w = new BatchWriter(db)
+  for (const d of as.docs) await w.delete(d.ref)
+  await w.flush()
+  await log(c, 'kosongkan_semua', { dihapus: as.size }); await audit(c, 'delete', 'seating', `Semua kursi dikosongkan (${as.size})`, { old: { dihapus: as.size } })
+  return json({ ok: true, removed: as.size })
 }
