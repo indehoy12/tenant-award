@@ -24,11 +24,11 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
-# Gambar halaman undangan (nama file tetap): simpan di browser 1 hari, lalu perbarui diam-diam di latar belakang. Kunjungan berikutnya langsung tampil.
+# Aset undangan (nama file tetap): selalu validasi ke server (304 bila tidak berubah) agar gambar lama tidak tertinggal di cache. URL juga diberi ?v= (src/lib/brand.ts).
 [[headers]]
   for = "/brand/*"
   [headers.values]
-    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+    Cache-Control = "public, max-age=0, must-revalidate"
 
 [[headers]]
   for = "/*"

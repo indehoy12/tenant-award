@@ -1,5 +1,6 @@
 import QRCode from 'qrcode'
 import { seatLines, type SeatRef } from './seatLabel'
+import { brand } from './brand'
 
 /** Ukuran halaman undangan resmi (A5, satuan pt) */
 const W = 419.528, H = 595.276
@@ -14,7 +15,7 @@ export interface PdfInput { guest: string; position?: string | null; company: st
  *  Dibangun dari PDF dasar vektor (scripts/build-invitation-assets.py): teks tetap tajam di zoom berapa pun, logo & piala resolusi tinggi. */
 export async function buildInvitationPdf(o: PdfInput): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb, PDFName, PDFString } = await import('pdf-lib')
-  const src = await PDFDocument.load(await load('/brand/invitation-base.pdf')), pdf = await PDFDocument.create()
+  const src = await PDFDocument.load(await load(brand('invitation-base.pdf'))), pdf = await PDFDocument.create()
   const times = await pdf.embedFont(StandardFonts.TimesRoman), sans = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   const gold = rgb(0.851, 0.663, 0.29), white = rgb(1, 1, 1)
   pdf.setTitle('Official Invitation — Industropolis Batang Tenant Excellence Awards 2026'); pdf.setCreator('IBEX 2026 Committee'); pdf.setProducer('IBEX 2026 Committee')

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { seatLines } from '../lib/seatLabel'
+import { brand } from '../lib/brand'
 
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 const CHECK = 'M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3'
@@ -14,14 +15,14 @@ const NAVY = '#03194a'
 /** Logo resolusi penuh (file sumber, lossless) digambar TERPISAH di atas gambar halaman, sehingga tetap tajam saat di-zoom dan tidak ikut terkompresi.
  *  Posisi & ukuran = kotak logo pada PDF (persen halaman); dibuat oleh scripts/upgrade-logos.py. */
 const LOGO_BOX = [
-  { src: '/brand/logo-danantara.webp', left: 13.086, top: 5.297, width: 17.033, w: 2043, h: 487, alt: 'Danantara Indonesia' },
-  { src: '/brand/logo-sez.webp', left: 34.949, top: 4.929, width: 20.203, w: 2113, h: 534, alt: 'Indonesia SEZ' },
-  { src: '/brand/logo-industropolis.webp', left: 61.569, top: 4.906, width: 23.383, w: 2133, h: 503, alt: 'Industropolis Batang' },
+  { src: brand('logo-danantara.webp'), left: 13.086, top: 5.297, width: 17.033, w: 2043, h: 487, alt: 'Danantara Indonesia' },
+  { src: brand('logo-sez.webp'), left: 34.949, top: 4.929, width: 20.203, w: 2113, h: 534, alt: 'Indonesia SEZ' },
+  { src: brand('logo-industropolis.webp'), left: 61.569, top: 4.906, width: 23.383, w: 2133, h: 503, alt: 'Industropolis Batang' },
 ]
 /** Halaman resmi: gambar HD dirender langsung dari PDF (teks vektor tetap tajam, logo & piala resolusi tinggi sudah menyatu). Tiap halaman berdiri sendiri seperti di PDF. */
 const Page = ({ n, alt, eager, children }: { n: number | 'qr'; alt: string; eager?: boolean; children?: React.ReactNode }) =>
   <div className="relative w-full overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,.45)]" style={{ backgroundColor: NAVY, aspectRatio: RATIO, containerType: 'inline-size', contentVisibility: eager ? 'visible' : 'auto', containIntrinsicSize: 'auto 740px' }}>
-    <img src={`/brand/pg${n}.webp`} srcSet={`/brand/pg${n}-m.webp 1200w, /brand/pg${n}.webp 1800w`} sizes="(min-width: 520px) 520px, 100vw" alt={alt} width={1800} height={2555}
+    <img src={brand(`pg${n}.webp`)} srcSet={`${brand(`pg${n}-m.webp`)} 1200w, ${brand(`pg${n}.webp`)} 1800w`} sizes="(min-width: 520px) 520px, 100vw" alt={alt} width={1800} height={2555}
       loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} {...(n === 1 ? { fetchPriority: 'high' as const } : {})}
       className="absolute left-0 top-0 block h-full w-full max-w-none select-none" />
     {LOGO_BOX.map(l => <img key={l.src} src={l.src} alt={l.alt} width={l.w} height={l.h} decoding="async" draggable={false} className="pointer-events-none absolute block h-auto max-w-none select-none" style={{ left: `${l.left}%`, top: `${l.top}%`, width: `${l.width}%` }} />)}

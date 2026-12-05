@@ -1,6 +1,7 @@
+import { brand } from '../lib/brand'
 /** Aset identitas acara (diambil dari undangan): piala dan strip logo Danantara Indonesia · Indonesia SEZ · Industropolis Batang. */
-export const Trophy = ({ className = 'h-16 w-16' }: { className?: string }) => <img src="/brand/trophy.png" alt="" className={`object-contain ${className}`} />
-export const Logos = ({ className = 'w-full max-w-md' }: { className?: string }) => <img src="/brand/logos.png" alt="Danantara Indonesia, Indonesia SEZ, Industropolis Batang" className={className} />
+export const Trophy = ({ className = 'h-16 w-16' }: { className?: string }) => <img src={brand('trophy.png')} alt="" className={`object-contain ${className}`} />
+export const Logos = ({ className = 'w-full max-w-md' }: { className?: string }) => <img src={brand('logos.png')} alt="Danantara Indonesia, Indonesia SEZ, Industropolis Batang" className={className} />
 
 /** "Industropolis Batang Tenant Excellence Awards 2026" -> ["Industropolis Batang", "Tenant Excellence Awards 2026"] */
 export function splitTitle(name: string): [string, string] {
