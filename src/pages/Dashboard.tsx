@@ -44,7 +44,7 @@ export default function Dashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" />
+      <PageHeader title="Dashboard" subtitle="Ringkasan persiapan dan kehadiran acara (diperbarui otomatis)." />
       {st.error && <div className="mb-4"><Alert tone="error">{st.error}</Alert></div>}
 
       {ev && <div className="card flex flex-wrap items-center justify-between gap-4 border-brand-900 bg-brand-900 p-5 text-white">

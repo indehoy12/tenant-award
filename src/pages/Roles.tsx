@@ -13,7 +13,7 @@ const ROWS: [string, React.ReactNode, React.ReactNode, React.ReactNode][] = [
 ]
 export default function Roles() {
   return <>
-    <PageHeader title="Role dan Hak Akses" />
+    <PageHeader title="Role dan Hak Akses" subtitle="Pembatasan ditegakkan di backend (Netlify Functions) dan database (Row Level Security), bukan hanya menyembunyikan menu." />
     <div className="card overflow-x-auto"><table className="min-w-full divide-y divide-slate-200"><thead className="bg-slate-50"><tr><th className="th">Hak akses</th><th className="th text-center">Superadmin</th><th className="th text-center">Admin</th><th className="th text-center">Petugas Registrasi</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{ROWS.map(([k, a, b, c]) => <tr key={k}><td className="td">{k}</td><td className="td text-center">{a}</td><td className="td text-center">{b}</td><td className="td text-center">{c}</td></tr>)}</tbody></table></div>
     <div className="mt-4 space-y-1 text-sm text-slate-600">

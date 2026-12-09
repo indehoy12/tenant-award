@@ -19,7 +19,7 @@ export interface Invitation {
 }
 
 export interface Tenant {
-  id: string; company_name: string; contact_name: string | null; position?: string | null; category?: string | null; company_email: string | null; whatsapp_number: string | null
+  id: string; company_name: string; contact_name: string | null; position?: string | null; company_email: string | null; whatsapp_number: string | null
   company_address: string | null; notes: string | null; created_at: string; updated_at: string; deleted_at: string | null
 }
 export interface TenantRow extends Tenant {

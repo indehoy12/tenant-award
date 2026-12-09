@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { seatLines } from '../lib/seatLabel'
 import { brand } from '../lib/brand'
 
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 const CHECK = 'M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3'
 
-interface Inv { active: boolean; code: string; qr_token?: string; company_name: string; contact_name: string | null; position?: string | null; checked_in_at: string | null
+interface Inv { active: boolean; code: string; qr_token?: string; company_name: string; contact_name: string | null; position?: string | null; seats?: { table: number; seat: number }[]; checked_in_at: string | null
   event: { event_name: string; google_maps_url: string | null } | null }
 
 /** Rasio halaman undangan resmi (A5) */
@@ -40,7 +41,7 @@ const companySize = (s: string, tight: boolean) => `${(s.length > 46 ? 1.9 : s.l
 const T = (pt: number) => `${pt / 595.276 * 100}%`, C = (pt: number) => `${pt / 4.19528}cqw`
 const GOLD = '#d9a94a', GOLD_TXT = '#f5e0a3', BTN_BG = '#142957', SANS = "Helvetica, Arial, 'Helvetica Neue', ui-sans-serif, system-ui, sans-serif"
 const QrPage = ({ d, qr, maps }: { d: Inv | null; qr: string; maps?: string | null }) => {
-  const off = d && !d.active
+  const rows = seatLines(d?.seats), off = d && !d.active
   return (
     <Page n="qr" alt="">
       <div className="absolute inset-0" style={{ fontFamily: SANS }}>
@@ -54,7 +55,10 @@ const QrPage = ({ d, qr, maps }: { d: Inv | null; qr: string; maps?: string | nu
           </div>
           <div className="absolute inset-x-0 flex flex-col items-center text-center" style={{ top: T(333) }}>
             <p className="font-bold leading-none" style={{ color: GOLD, fontSize: C(13.5), letterSpacing: '0.14em', minHeight: C(13.5) }}>{d?.code}</p>
-            <p className="text-white" style={{ marginTop: C(12), maxWidth: '88%', fontSize: C(9.8), lineHeight: 1.35, textShadow: '0 0 0.8cqw rgba(3,25,74,.95), 0 0 0.3cqw rgba(3,25,74,.9)' }}>Please present this QR code at the registration desk upon arrival.</p>
+            {!!rows.length && <div className="text-center" style={{ marginTop: C(9), padding: `${C(5)} ${C(14)}`, border: `${C(0.9)} solid ${GOLD}`, background: BTN_BG, borderRadius: C(2.5), color: GOLD_TXT, fontSize: C(10.5), lineHeight: 1.4 }}>
+              {rows.map(r => <div key={r}>{r}</div>)}
+            </div>}
+            <p className="text-white" style={{ marginTop: C(rows.length ? 14 : 12), maxWidth: '88%', fontSize: C(9.8), lineHeight: 1.35, textShadow: '0 0 0.8cqw rgba(3,25,74,.95), 0 0 0.3cqw rgba(3,25,74,.9)' }}>Please present this QR code at the registration desk upon arrival.</p>
             {maps && <a href={maps} target="_blank" rel="noreferrer noopener" className="flex items-center justify-center font-bold hover:brightness-125 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f3dc9a]" style={{ marginTop: C(12), width: C(140), height: C(30), border: `${C(1.2)} solid ${GOLD}`, background: BTN_BG, borderRadius: C(2.5), color: GOLD_TXT, fontSize: C(10.5) }}>Open Location</a>}
             {d?.checked_in_at && <p className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 font-medium text-emerald-700" style={{ marginTop: C(12), padding: `${C(3)} ${C(10)}`, fontSize: C(9) }}><Svg d={CHECK} size={14} /> Checked in</p>}
           </div>
@@ -65,7 +69,7 @@ const QrPage = ({ d, qr, maps }: { d: Inv | null; qr: string; maps?: string | nu
 }
 
 /**
- * Undangan digital resmi: halaman PDF asli (cover, undangan personal, halaman QR Code + Open Location, rundown) dengan tampilan yang sama dengan PDF.
+ * Undangan digital resmi: halaman PDF asli (cover, undangan personal, halaman QR Code + meja/kursi + Open Location, rundown) dengan tampilan yang sama dengan PDF.
  * Hanya nama tamu dan nama perusahaan yang dipersonalisasi. Tanpa RSVP, tanpa tombol tambahan.
  */
 export default function PublicInvitation({ token }: { token: string }) {

@@ -76,7 +76,7 @@ export default function Distribution() {
   }
   const disabled = !!prog
   return <>
-    <PageHeader title="Distribusi Undangan" actions={<>
+    <PageHeader title="Distribusi Undangan" subtitle="Kirim undangan lewat email (Gmail SMTP) dan WhatsApp (Fonnte). Kirim email dulu; WhatsApp menyusul setelah email terkirim." actions={<>
       <button className="btn btn-primary" disabled={disabled} onClick={() => void bulk('email')}><Mail size={16} /> Email {sel.size ? `terpilih (${sel.size})` : `yang belum (${todoEm.length})`}</button>
       <button className="btn btn-success" disabled={disabled} title={menungguEmail ? `${menungguEmail} menunggu email terkirim` : undefined} onClick={() => void bulk('wa')}><MessageCircle size={16} /> WhatsApp {sel.size ? `terpilih (${sel.size})` : `yang belum (${todoWa.length})`}</button></>} />
     <div className="mb-4 space-y-2">

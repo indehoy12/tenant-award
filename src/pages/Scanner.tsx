@@ -220,7 +220,7 @@ export default function Scanner() {
 
   return (
     <>
-      <PageHeader title="Scan QR Code" />
+      <PageHeader title="Scan QR Code" subtitle="Pindai QR tenant dengan kamera atau scanner USB, lalu catat kehadiran." />
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
           <div className="card p-1"><div className="grid grid-cols-2 gap-1" role="tablist" aria-label="Mode pemindaian">

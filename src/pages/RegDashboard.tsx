@@ -11,7 +11,7 @@ export default function RegDashboard() {
   const wait = { data: ov.data ? ov.data.filter(t => !t.checked_in).length : null }
   const s = st.data, v = (x?: number, sfx = '') => st.loading && !s ? <Skeleton className="mt-1 h-7 w-14" /> : `${num(x)}${sfx}`
   return <>
-    <PageHeader title="Dashboard Registrasi" actions={<Link to="/app/registrasi/scan" className="btn btn-primary"><ScanLine size={16} /> Mulai scan</Link>} />
+    <PageHeader title="Dashboard Registrasi" subtitle="Pantauan check-in langsung (diperbarui otomatis)." actions={<Link to="/app/registrasi/scan" className="btn btn-primary"><ScanLine size={16} /> Mulai scan</Link>} />
     {st.error && <div className="mb-4"><Alert tone="error">{st.error}</Alert></div>}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <StatCard label="Tenant hadir" value={v(s?.tenants_present)} icon={<UserCheck size={20} />} tone="green" />

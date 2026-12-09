@@ -91,3 +91,8 @@ Alur scan dibuat tanpa menunggu server:
 **Langkah setelah deploy (sekali):**
 1. `npm run backfill-scan` — mengisi `token_hash` untuk undangan yang sudah ada (memakai `.env` yang sama dengan Netlify, termasuk `QR_SECRET`). Aman diulang. Tanpa ini scan tetap benar, tetapi scan pertama tiap tenant lewat server.
 2. Samakan **region Netlify Functions** dengan **lokasi Firestore** (Netlify: Site configuration → Functions → Region; Firebase: Firestore → lokasi database). Fungsi di benua lain dari database menambah jeda ratusan milidetik pada *setiap* pembacaan database di server.
+
+## Seating: import meja + data tamu (IBEX 2026)
+Urutan: **(1)** Seating › Manajemen Meja › *Import XLSX* (file meja: Nomor Meja, Label, Kategori, Kapasitas, Host, Posisi X/Y) → **(2)** Import Tenant (file tamu: kolom *Meja & Kursi*, sheet *Cadangan*). Tenant, perwakilan, undangan/QR, kursi tamu, dan kursi cadangan masuk sekaligus; semua divalidasi di pratinjau dan diperiksa ulang di server (meja harus ada, kursi ≤ kapasitas, kursi tidak boleh terisi dua kali).
+- Denah mengikuti sheet EO: panggung kanan, FOH kiri, karpet merah tengah; meja 1–26 otomatis diposisikan bila X/Y kosong; warna per kelompok meja.
+- Kursi "yatim" (tenant sudah dihapus) tidak dihitung/ditampilkan dan bisa dibersihkan; *Hapus semua data* kini ikut mengosongkan kursi (meja tetap); hapus tenant melepas kursinya.

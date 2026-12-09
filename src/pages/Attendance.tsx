@@ -25,11 +25,12 @@ export default function Attendance() {
     { key: 's', header: 'Status', sort: r => r.checked_in ? 1 : 0, render: r => r.checked_in ? <Badge tone="green">Hadir</Badge> : <Badge tone="amber">Belum hadir</Badge> },
     { key: 'nm', header: 'Nama', sort: r => r.names_count, render: r => r.names_count },
     { key: 'p', header: 'Hadir', sort: r => r.present_count, render: r => r.present_count },
+    { key: 'a', header: 'Penyesuaian', sort: r => r.adjusted_count, render: r => r.adjusted_count },
     { key: 'f', header: 'Total', sort: r => r.final_count, render: r => <b>{r.final_count}</b> },
     { key: 't', header: 'Waktu check-in', sort: r => r.checked_in_at, render: r => <div className="text-xs"><div>{fmtDateTime(r.checked_in_at)}</div><div className="text-slate-500">{r.checked_in_by_name || ''}</div></div> },
   ]
   return <>
-    <PageHeader title="Data Kehadiran" />
+    <PageHeader title="Data Kehadiran" subtitle="Status kehadiran semua tenant. Klik Kelola untuk mengubah nama atau jumlah perwakilan." />
     <DataTable rows={q.data || []} columns={cols} rowKey={r => r.tenant_id} loading={q.loading} error={q.error} onRetry={q.reload} initialSort={{ key: 'n', dir: 'asc' }}
       searchText={r => `${r.company_name} ${r.contact_name || ''} ${r.invitation_code || ''}`} searchPlaceholder="Cari tenant atau kode…" filterFn={f ? (r => (f === 'hadir') === r.checked_in) : undefined}
       filters={<select className="input !w-auto" aria-label="Filter kehadiran" value={f} onChange={e => setF(e.target.value)}><option value="">Semua</option><option value="hadir">Sudah hadir</option><option value="belum">Belum hadir</option></select>}

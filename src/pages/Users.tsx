@@ -55,7 +55,7 @@ export default function Users({ openAdd = false }: { openAdd?: boolean }) {
     { key: 'c', header: 'Dibuat', sort: r => r.created_at, render: r => <span className="text-xs text-slate-500">{fmtDateTime(r.created_at)}</span> },
   ]
   return <>
-    <PageHeader title="Data Pengguna" actions={<button className="btn btn-primary" onClick={() => setForm('new')}><Plus size={16} /> Tambah pengguna</button>} />
+    <PageHeader title="Data Pengguna" subtitle="Tidak ada pendaftaran publik; akun dibuat oleh Superadmin/Admin." actions={<button className="btn btn-primary" onClick={() => setForm('new')}><Plus size={16} /> Tambah pengguna</button>} />
     <DataTable rows={q.data || []} columns={cols} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} searchText={r => `${r.full_name} ${r.email} ${ROLE_LABEL[r.role]}`} initialSort={{ key: 'n', dir: 'asc' }}
       actions={r => manageable(r) ? <>
         <button className="btn btn-ghost btn-sm" title="Edit" aria-label={`Edit ${r.full_name}`} onClick={() => setForm(r)}><Pencil size={15} /></button>

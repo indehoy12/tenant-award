@@ -33,14 +33,14 @@ export default function ActivityPage() {
     ]
     const mine = rows.filter(r => r.user_id === user).slice(0, 200), who = users.find(u => u.id === user)
     return <>
-      <PageHeader title="Aktivitas Pengguna" />
+      <PageHeader title="Aktivitas Pengguna" subtitle="Ringkasan aktivitas per pengguna (klik baris untuk melihat 200 aktivitas terakhir)." />
       <DataTable rows={users} columns={uc} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} searchText={r => r.name} initialSort={{ key: 'x', dir: 'desc' }} onRowClick={r => setUser(r.id)} />
       {user && who && <Modal title={`Aktivitas · ${who.name}`} size="xl" onClose={() => setUser(null)} footer={<button className="btn btn-primary" onClick={() => setUser(null)}>Tutup</button>}>
         <ul className="divide-y divide-slate-100 text-sm">{mine.map(r => <li key={r.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span><Badge tone="indigo">{r.module}</Badge> <b className="font-medium">{r.action}</b> <span className="text-slate-500">{r.description}</span></span><span className="text-xs text-slate-400">{fmtDateTime(r.created_at, true)}</span></li>)}</ul></Modal>}
     </>
   }
   return <>
-    <PageHeader title="Audit Log" />
+    <PageHeader title="Audit Log" subtitle="Catatan permanen seluruh aktivitas penting. Tidak dapat diubah atau dihapus." />
     <DataTable rows={rows} columns={cols} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} initialSort={{ key: 't', dir: 'desc' }} onRowClick={setView}
       searchText={r => `${r.user_name || ''} ${r.action} ${r.module} ${r.description || ''} ${r.ip_address || ''} ${r.reason || ''}`} searchPlaceholder="Cari pengguna, aktivitas, deskripsi…" filterFn={mod ? (r => r.module === mod) : undefined}
       filters={<select className="input !w-auto" aria-label="Filter modul" value={mod} onChange={e => setMod(e.target.value)}><option value="">Semua modul</option>{modules.map(m => <option key={m} value={m}>{m}</option>)}</select>}

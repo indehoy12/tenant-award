@@ -21,11 +21,14 @@ export default (req: Request) => guard(async () => {
     if (!inv || linkKey(inv.id, inv.token_version) !== key) return notFound()   // kunci versi lama (QR sudah dibuat ulang) tidak berlaku
     qrToken = deriveToken(inv.id, inv.token_version)   // isi QR tetap token yang sama seperti sebelumnya
   }
-  // Semua pembacaan berjalan paralel (satu putaran).
-  const [t, att, ev] = await Promise.all([db.collection('tenants').doc(inv.tenant_id).get(), db.collection('attendance').doc(inv.tenant_id).get(), getEvent(db)])
+  // Semua pembacaan berjalan paralel (satu putaran). Meja & kursi milik tenant ini saja, dibaca langsung agar selalu mengikuti seating terbaru.
+  const [t, att, ev, seatSnap] = await Promise.all([db.collection('tenants').doc(inv.tenant_id).get(), db.collection('attendance').doc(inv.tenant_id).get(), getEvent(db),
+    db.collection('seating_assignments').where('tenant_id', '==', inv.tenant_id).get()])
   const td = t.data(); if (!td) return json({ error: 'Undangan tidak ditemukan.' }, 404)
+  const seatDocs = seatSnap.docs.map(d => d.data())
+  const seats = seatDocs.filter(x => x.kind === 'assigned').map(x => ({ table: x.table_no as number, seat: x.seat_no as number })).sort((a, b) => a.table - b.table || a.seat - b.seat)
   return json({
-    qr_token: qrToken,
+    seats, qr_token: qrToken,
     active: !!inv.is_active && !td.deleted_at, code: inv.invitation_code, company_name: td.company_name, contact_name: td.contact_name ?? null, position: td.position ?? null,
     checked_in_at: att.data()?.checked_in_at || null,
     event: ev && { event_name: ev.event_name, description: ev.description, event_date: ev.event_date, start_time: ev.start_time, end_time: ev.end_time,
