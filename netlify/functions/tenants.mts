@@ -1,13 +1,13 @@
 // Data tenant dan perwakilan (admin). Semua perubahan dicatat ke audit log / riwayat perwakilan di sini (pengganti pemicu SQL).
 // Aksi: create | update | delete | rep_add | rep_rename | rep_status | rep_delete | import_chunk | import_log
-// Hapus tenant juga melepas kursinya; import_chunk boleh membawa kolom kursi (teks "Meja 3 · Kursi 1, 2") sehingga tenant + kursi masuk sekaligus.
+// Hapus tenant juga melepas tempatnya di meja; import_chunk boleh membawa kolom meja (teks "Meja 3") sehingga tenant + penempatan masuk sekaligus.
 import { randomUUID } from 'node:crypto'
 import { json, configError, requireCaller, isResponse, auditRow, auditData, audit, nowIso, guard, HttpError, BatchWriter, siteUrl, deriveToken, hashToken, newCode, type Caller } from '../lib/common.mts'
 import { newInvitation } from '../lib/invite.mts'
 import { overviewDoc, syncTenant, type RepDoc } from '../lib/overview.mts'
 import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
-import { parseSeatSpec, type SeatPos } from '../../shared/seatspec.ts'
-import { sid, seatProblem } from '../../shared/seatcheck.ts'
+import { parseTableSpec } from '../../shared/seatspec.ts'
+import { sid, allocateSlots, type Slot } from '../../shared/seatcheck.ts'
 
 const ID_RE = /^[0-9a-f-]{36}$/i
 const STATUS = ['terdaftar', 'hadir', 'tidak_hadir', 'digantikan']
@@ -99,7 +99,7 @@ async function remove(c: Caller, b: Record<string, unknown>) {
   const w = new BatchWriter(db), seats = await db.collection('seating_assignments').where('tenant_id', '==', id).get()
   await w.update(ref, { deleted_at: ts, updated_at: ts })
   for (const i of invs.docs) await w.update(i.ref, { is_active: false, updated_at: ts })
-  for (const x of seats.docs) await w.delete(x.ref)   // kursi dilepas agar tidak jadi kursi "yatim" di denah
+  for (const x of seats.docs) await w.delete(x.ref)   // penempatan dilepas agar tidak jadi "yatim" di denah
   await w.flush()
   if (seats.size) await db.collection('seating_logs').add({ action: 'lepas_tenant_dihapus', tenant_id: id, kursi: seats.docs.map(x => x.id), performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
   await Promise.all([syncTenant(db, id), audit(c, 'delete', 'tenant', 'tenants delete', { old: { company_name: o.company_name, company_email: o.company_email ?? null, whatsapp_number: o.whatsapp_number ?? null }, new: { deleted_at: ts } })])
@@ -124,7 +124,7 @@ async function rep(c: Caller, b: Record<string, unknown>) {
   if (!o) return json({ error: 'Perwakilan tidak ditemukan.' }, 404)
   if (b.action === 'rep_delete') {
     await ref.delete(); await log(o.tenant_id, id, 'hapus', { old_name: o.representative_name, old_status: o.attendance_status })
-    for (const x of (await db.collection('seating_assignments').where('representative_id', '==', id).get()).docs) await x.ref.update({ representative_id: null, label: null, updated_at: ts })   // kursi tetap milik tenant, tanpa nama
+    for (const x of (await db.collection('seating_assignments').where('representative_id', '==', id).get()).docs) await x.ref.update({ representative_id: null, label: null, updated_at: ts })   // tempat tetap milik tenant, tanpa nama
     await syncTenant(db, o.tenant_id); await auditRow(c, 'perwakilan', 'tenant_representatives', 'delete', o, null)
     return json({ ok: true })
   }
@@ -140,7 +140,7 @@ async function rep(c: Caller, b: Record<string, unknown>) {
   return json({ ok: true })
 }
 
-interface ImpRow { line?: number; company?: string; contact?: string; position?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[]; seats?: string }
+interface ImpRow { line?: number; company?: string; contact?: string; position?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[]; table?: string }
 /** Import bertahap (maks. 25 baris per panggilan; browser memanggil berulang). Baris bermasalah dikembalikan beserta alasannya.
  *  Duplikat dicek dengan query `name_key in (...)` (maks. 30 nilai), BUKAN membaca seluruh koleksi tenant di setiap panggilan. */
 export async function importChunk(c: Caller, b: Record<string, unknown>, base: string) {
@@ -149,18 +149,18 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
   const db = c.db, ts = nowIso(), w = new BatchWriter(db), updateExisting = b.update_existing === true
   const keys = [...new Set(rows.map(r => str(r.company, 200)).filter((x): x is string => !!x).map(nameKey))], have = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>()
   if (keys.length) for (const d of (await db.collection('tenants').where('name_key', 'in', keys).get()).docs) if (!d.data().deleted_at) have.set(d.data().name_key as string, d)
-  // Kursi (opsional): meja + kursi terisi yang relevan dibaca SEKALI per kelompok, lalu setiap baris diperiksa terhadapnya.
-  const spec = new Map<ImpRow, { seats: SeatPos[]; error?: string }>(rows.map(r => [r, parseSeatSpec(r.seats)]))
-  const want = [...spec.values()].flatMap(x => x.seats), tables = new Map<number, number>(), taken = new Map<string, FirebaseFirestore.DocumentData>(), claimed = new Set<string>()
-  if (want.length) {
-    for (const d of (await db.collection('seating_tables').get()).docs) tables.set(d.data().number as number, d.data().capacity as number)
-    for (const d of await db.getAll(...want.map(s => db.collection('seating_assignments').doc(sid(s.table, s.seat))))) if (d.exists) taken.set(d.id, d.data()!)
+  // Meja (opsional): data meja + slot terisi yang relevan dibaca SEKALI per kelompok, lalu setiap baris diperiksa terhadapnya.
+  const spec = new Map<ImpRow, { tables: number[]; error?: string }>(rows.map(r => [r, parseTableSpec(r.table)]))
+  const wantTables = [...new Set([...spec.values()].flatMap(x => x.tables))], caps = new Map<number, number>(), taken = new Map<string, FirebaseFirestore.DocumentData>(), claimed = new Set<string>()
+  if (wantTables.length) {
+    for (const d of (await db.collection('seating_tables').get()).docs) caps.set(d.data().number as number, d.data().capacity as number)
+    for (let i = 0; i < wantTables.length; i += 30) for (const d of (await db.collection('seating_assignments').where('table_no', 'in', wantTables.slice(i, i + 30)).get()).docs) taken.set(d.id, d.data())
   }
-  /** Menulis kursi untuk satu tenant: kursi ke-i diberi perwakilan ke-i (bila ada), sisanya tanpa nama. */
-  const seat = async (tenantId: string, company: string, seats: SeatPos[], reps: { id: string; name: string }[]) => {
-    for (let i = 0; i < seats.length; i++) {
-      const id = sid(seats[i].table, seats[i].seat), rep = reps[i]
-      await w.set(db.collection('seating_assignments').doc(id), { id, table_no: seats[i].table, seat_no: seats[i].seat, kind: 'assigned', tenant_id: tenantId, company_name: company, representative_id: rep?.id ?? null, label: rep?.name ?? null, created_at: ts, updated_at: ts })
+  /** Menulis penempatan satu tenant: orang ke-i diberi perwakilan ke-i (bila ada), sisanya atas nama tenant. Slot internal dipilih otomatis. */
+  const seat = async (tenantId: string, company: string, slots: Slot[], reps: { id: string; name: string }[]) => {
+    for (let i = 0; i < slots.length; i++) {
+      const id = sid(slots[i].table, slots[i].seat), rep = reps[i]
+      await w.set(db.collection('seating_assignments').doc(id), { id, table_no: slots[i].table, seat_no: slots[i].seat, kind: 'assigned', tenant_id: tenantId, company_name: company, representative_id: rep?.id ?? null, label: rep?.name ?? null, created_at: ts, updated_at: ts })
     }
   }
   let ok = 0, updated = 0, seated = 0; const touched: string[] = [], made = new Set<string>(); const failed: { line: number; name: string; reason: string }[] = []
@@ -174,25 +174,27 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
       // Import ulang: hanya melengkapi/memperbarui kontak dari file (nilai kosong di file tidak pernah menimpa data yang ada)
       const o = dup.data(), patch: Record<string, string> = {}
       for (const k of ['contact_name', 'position', 'company_email', 'whatsapp_number', 'company_address', 'notes'] as const) { const v = row[k]; if (updateExisting && v && v !== o[k]) patch[k] = v }
-      // Kursi: yang sudah dipegang tenant ini dilewati; sisanya diisi bila bebas (import ulang aman diulang).
-      const add = sp.seats.filter(s => taken.get(sid(s.table, s.seat))?.tenant_id !== dup.id)
-      if (!Object.keys(patch).length && !add.length) { failed.push({ line, name: row.company_name, reason: sp.seats.length ? 'Sudah ada, kursi sudah sesuai' : updateExisting ? 'Sudah ada, tidak ada perubahan' : 'Duplikat' }); continue }
-      if (add.length) { const bad = seatProblem(add, tables, taken, claimed); if (bad) { failed.push({ line, name: row.company_name, reason: bad }); continue } }
+      // Meja: tenant yang sudah punya meja tidak diubah (pindah meja lewat menu Seating); yang belum punya diberi meja dari file (import ulang aman diulang).
+      const mine = sp.tables.length ? await db.collection('seating_assignments').where('tenant_id', '==', dup.id).get() : null, wantSeat = !!mine && mine.empty
+      if (!Object.keys(patch).length && !wantSeat) { failed.push({ line, name: row.company_name, reason: sp.tables.length ? 'Sudah ada, sudah punya meja' : updateExisting ? 'Sudah ada, tidak ada perubahan' : 'Duplikat' }); continue }
+      let slots: Slot[] = [], free: { id: string; name: string }[] = []
+      if (wantSeat) {
+        const reps = await db.collection('representatives').where('tenant_id', '==', dup.id).get()
+        free = reps.docs.map(d => d.data() as RepDoc).filter(x => x.attendance_status !== 'digantikan').sort((a, z) => a.created_at.localeCompare(z.created_at)).map(x => ({ id: x.id, name: x.representative_name }))
+        const al = allocateSlots(sp.tables, Math.max(1, free.length), caps, taken, claimed); if (al.error) { failed.push({ line, name: row.company_name, reason: al.error }); continue }
+        slots = al.slots
+      }
       if (Object.keys(patch).length) {
         await w.update(dup.ref, { ...patch, updated_at: ts }); touched.push(dup.id)
         await w.set(db.collection('activity_logs').doc(), auditData(c, 'update', 'tenant', 'tenants update (import ulang)', { old: Object.fromEntries(Object.keys(patch).map(k => [k, o[k] ?? null])), new: patch }))
       }
-      if (add.length) {
-        const [reps, mine] = await Promise.all([db.collection('representatives').where('tenant_id', '==', dup.id).get(), db.collection('seating_assignments').where('tenant_id', '==', dup.id).get()])
-        const used = new Set(mine.docs.map(d => d.data().representative_id).filter(Boolean))
-        const free = reps.docs.map(d => d.data() as RepDoc).filter(x => x.attendance_status !== 'digantikan' && !used.has(x.id)).sort((a, z) => a.created_at.localeCompare(z.created_at)).map(x => ({ id: x.id, name: x.representative_name }))
-        await seat(dup.id, o.company_name as string, add, free); seated += add.length; touched.push(dup.id)
-      }
+      if (slots.length) { await seat(dup.id, o.company_name as string, slots, free); seated += slots.length; touched.push(dup.id) }
       updated++; continue
     }
-    if (sp.seats.length) { const bad = seatProblem(sp.seats, tables, taken, claimed); if (bad) { failed.push({ line, name: row.company_name, reason: bad }); continue } }
+    const names = repNames(r.reps); let slots: Slot[] = []
+    if (sp.tables.length) { const al = allocateSlots(sp.tables, Math.max(1, names.length), caps, taken, claimed); if (al.error) { failed.push({ line, name: row.company_name, reason: al.error }); continue }; slots = al.slots }
     made.add(key)
-    const id = randomUUID(), names = repNames(r.reps), doc = { id, ...row, name_key: key, created_at: ts, updated_at: ts, deleted_at: null }, reps: RepDoc[] = []
+    const id = randomUUID(), doc = { id, ...row, name_key: key, created_at: ts, updated_at: ts, deleted_at: null }, reps: RepDoc[] = []
     await w.set(db.collection('tenants').doc(id), doc)
     const inv = await newInvitation(db, w, id, base)
     for (const n of names) {
@@ -201,8 +203,8 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
       await w.set(db.collection('rep_logs').doc(), { tenant_id: id, representative_id: rid, activity_type: 'tambah', old_name: null, new_name: n, old_status: null, new_status: 'terdaftar', reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
     }
     await w.set(db.collection('overview').doc(id), overviewDoc(id, doc, inv.code, null, reps, inv.tokenHash))
-    await seat(id, row.company_name, sp.seats, reps.map(x => ({ id: x.id, name: x.representative_name }))); seated += sp.seats.length
-    await w.set(db.collection('activity_logs').doc(), auditData(c, 'insert', 'tenant', 'tenants insert', { new: { ...row, perwakilan: names.length ? names : undefined, kursi: sp.seats.length ? sp.seats.length : undefined } }))
+    await seat(id, row.company_name, slots, reps.map(x => ({ id: x.id, name: x.representative_name }))); seated += slots.length
+    await w.set(db.collection('activity_logs').doc(), auditData(c, 'insert', 'tenant', 'tenants insert', { new: { ...row, perwakilan: names.length ? names : undefined, meja: sp.tables.length ? sp.tables.join(', ') : undefined } }))
     ok++
   }
   await w.flush()

@@ -1,25 +1,27 @@
-// Id dokumen kursi + pemeriksaan kursi (fungsi murni). Dipakai browser (pratinjau import) dan server (pemeriksaan akhir), jadi aturannya selalu sama.
-import type { SeatPos } from './seatspec.ts'
+// Id dokumen penempatan + pemilihan tempat (fungsi murni). Dipakai browser (pratinjau import) dan server (pemeriksaan akhir), jadi aturannya selalu sama.
+// Pengguna hanya mengenal NOMOR MEJA. Tiap orang tetap memakai satu "slot" internal (TABLE-05-SEAT-02) yang dipilih otomatis (slot kosong terkecil) dan tidak pernah ditampilkan.
 
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const tid = (n: number) => `TABLE-${pad(n)}`
 export const sid = (t: number, s: number) => `${tid(t)}-SEAT-${pad(s)}`
+export interface Slot { table: number; seat: number }
 
-/** Memeriksa daftar kursi yang akan diisi. Mengembalikan teks galat pertama, atau null bila semuanya boleh.
- *  tables  = nomor meja → kapasitas
- *  taken   = id kursi yang sudah terisi di database (self = tenant pemilik yang boleh dilewati)
- *  claimed = id kursi yang sudah dipakai baris lain pada impor yang sama (diperbarui bila lolos) */
-export function seatProblem(seats: SeatPos[], tables: Map<number, number>, taken: Map<string, { tenant_id?: string | null; kind?: string }>, claimed: Set<string>, self?: string): string | null {
-  const fresh: string[] = []
-  for (const s of seats) {
-    const cap = tables.get(s.table)
-    if (cap === undefined) return `Meja ${s.table} belum ada. Import data meja dulu.`
-    if (s.seat > cap) return `Meja ${s.table} hanya punya ${cap} kursi (kursi ${s.seat} tidak ada).`
-    const id = sid(s.table, s.seat), t = taken.get(id)
-    if (t && !(self && t.tenant_id === self)) return `Kursi Meja ${s.table} · ${s.seat} sudah terisi${t.kind === 'reserved' ? ' (cadangan)' : ''}.`
-    if (claimed.has(id)) return `Kursi Meja ${s.table} · ${s.seat} dipakai baris lain di file ini.`
-    fresh.push(id)
+/** Memilih `need` tempat kosong pada daftar meja (berurutan: meja pertama diisi dulu).
+ *  caps    = nomor meja → kapasitas (orang)
+ *  taken   = id slot yang sudah terisi di database (Map/Set)
+ *  claimed = id slot yang sudah dipakai baris lain pada impor yang sama (diperbarui bila lolos)
+ *  Mengembalikan { slots } bila cukup, atau { slots: [], error } bila meja belum ada / kapasitas tidak cukup. */
+export function allocateSlots(tables: number[], need: number, caps: Map<number, number>, taken: { has(id: string): boolean }, claimed: Set<string>): { slots: Slot[]; error?: string } {
+  const slots: Slot[] = []; let free = 0
+  for (const t of tables) {
+    const cap = caps.get(t)
+    if (cap === undefined) return { slots: [], error: `Meja ${t} belum ada. Import data meja dulu.` }
+    for (let s = 1; s <= cap; s++) {
+      const id = sid(t, s); if (taken.has(id) || claimed.has(id)) continue
+      free++; if (slots.length < need) slots.push({ table: t, seat: s })
+    }
   }
-  fresh.forEach(id => claimed.add(id))
-  return null
+  if (slots.length < need) return { slots: [], error: tables.length === 1 ? `Meja ${tables[0]} penuh: butuh ${need} tempat, sisa ${free}.` : `Meja ${tables.join(', ')} tidak cukup: butuh ${need} tempat, sisa ${free}.` }
+  slots.forEach(x => claimed.add(sid(x.table, x.seat)))
+  return { slots }
 }

@@ -1,48 +1,28 @@
-// Format teks kursi untuk import/ekspor: "Meja 3 · Kursi 1, 2, 3; Meja 4 · Kursi 1".
+// Format teks meja untuk import/ekspor: "Meja 3" atau "Meja 3; Meja 4" (satu tenant boleh di beberapa meja).
 // Dipakai sama persis oleh browser (pratinjau) dan server (validasi ulang), sehingga hasilnya tidak bisa berbeda.
-export interface SeatPos { table: number; seat: number }
+// Format lama ("Meja 3 · Kursi 1, 2", "M3-K1") tetap terbaca: nomor kursinya diabaikan, yang dipakai nomor mejanya.
 
-/** Membaca teks kursi. Menerima pemisah ; atau baris baru antar-meja, dan "Meja 5 · Kursi 1,2", "Meja 5: 1-3", "M5-K2", "5/2". */
-export function parseSeatSpec(raw: unknown): { seats: SeatPos[]; error?: string } {
+/** Membaca teks meja menjadi daftar nomor meja unik (urutan dipertahankan). Contoh valid: "5", "Meja 5", "Meja 5; Meja 6", "Meja 5, 6". */
+export function parseTableSpec(raw: unknown): { tables: number[]; error?: string } {
   const text = String(raw ?? '').trim()
-  if (!text) return { seats: [] }
-  const seats: SeatPos[] = [], seen = new Set<string>()
-  // Format ringkas laporan: "M5-K1, M5-K2, M6-K3" (dipisahkan koma)
-  if (/^(\s*M\s*\d{1,3}\s*-\s*K\s*\d{1,2}\s*[,;|\n]?)+$/i.test(text)) {
-    for (const m of text.matchAll(/M\s*(\d{1,3})\s*-\s*K\s*(\d{1,2})/gi)) {
-      const table = +m[1], seat = +m[2], k = `${table}-${seat}`
-      if (table < 1 || table > 200 || seat < 1 || seat > 30) return { seats: [], error: `Meja/kursi di luar batas: “${m[0]}”.` }
-      if (seen.has(k)) return { seats: [], error: `Kursi Meja ${table} · ${seat} ditulis dua kali.` }
-      seen.add(k); seats.push({ table, seat })
-    }
-    return { seats }
-  }
+  if (!text) return { tables: [] }
+  const tables: number[] = []
   for (const part of text.split(/[;\n|]+/).map(s => s.trim()).filter(Boolean)) {
-    const short = part.match(/^M\s*(\d{1,3})\s*[-/.]\s*K\s*(\d{1,2})$/i) || part.match(/^(\d{1,3})\s*\/\s*(\d{1,2})$/)
-    let table: number, nums: string
-    if (short) { table = +short[1]; nums = short[2] }
-    else {
-      const m = part.match(/^(?:meja|table|m)?\s*(\d{1,3})\s*(?:[·:\-–—,]\s*)?(?:kursi|seat|k)?\s*[:\-–—]?\s*([\d\s,\-–]+)$/i)
-      if (!m) return { seats: [], error: `Format kursi tidak dikenali: “${part}”. Contoh: Meja 3 · Kursi 1, 2, 3` }
-      table = +m[1]; nums = m[2]
+    // buang bagian kursi dari format lama: "Meja 3 · Kursi 1, 2" → "Meja 3", "M5-K1, M5-K2" → "M5, M5"
+    const cleaned = part.replace(/\s*-\s*K\s*\d+/gi, '').replace(/\s*[·,:\-–—]?\s*(?:kursi|seat)\b.*$/i, '').trim()
+    if (!/^(?:(?:meja|table|m)\s*)?\d{1,3}(?:\s*(?:,|&|dan)\s*(?:(?:meja|table|m)\s*)?\d{1,3})*\s*[·:\-–—]?$/i.test(cleaned))
+      return { tables: [], error: `Format meja tidak dikenali: “${part}”. Contoh: Meja 3` }
+    for (const m of cleaned.matchAll(/\d{1,3}/g)) {
+      const n = +m[0]
+      if (n < 1 || n > 200) return { tables: [], error: `Nomor meja harus 1–200 (“${part}”).` }
+      if (!tables.includes(n)) tables.push(n)
     }
-    for (const tok of nums.split(/[,\s]+/).filter(Boolean)) {
-      const r = tok.match(/^(\d{1,2})(?:[-–](\d{1,2}))?$/)
-      if (!r) return { seats: [], error: `Nomor kursi tidak valid: “${tok}” pada “${part}”.` }
-      const a = +r[1], b = r[2] ? +r[2] : a
-      if (a < 1 || b < a || b > 30) return { seats: [], error: `Nomor kursi harus 1–30 (“${tok}” pada “${part}”).` }
-      for (let s = a; s <= b; s++) {
-        const k = `${table}-${s}`; if (seen.has(k)) return { seats: [], error: `Kursi Meja ${table} · ${s} ditulis dua kali.` }
-        seen.add(k); seats.push({ table, seat: s })
-      }
-    }
-    if (table < 1 || table > 200) return { seats: [], error: `Nomor meja harus 1–200 (“${part}”).` }
   }
-  return { seats }
+  return { tables }
 }
 
-/** Kebalikan parseSeatSpec: satu bagian per meja, urutan kursi dipertahankan. */
-export function formatSeatSpec(list: SeatPos[]): string {
-  const by = new Map<number, number[]>(); for (const x of list) by.set(x.table, [...(by.get(x.table) || []), x.seat])
-  return [...by].map(([t, s]) => `Meja ${t} · Kursi ${s.join(', ')}`).join('; ')
+/** Kebalikan parseTableSpec: "Meja 3" atau "Meja 3, 4". */
+export function formatTableSpec(list: number[]): string {
+  const t = [...new Set(list)].sort((a, b) => a - b)
+  return t.length ? `Meja ${t.join(', ')}` : ''
 }

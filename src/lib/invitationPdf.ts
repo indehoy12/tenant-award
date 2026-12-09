@@ -11,7 +11,7 @@ const latin = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
 
 export interface PdfInput { guest: string; position?: string | null; company: string; token: string; code: string; mapsUrl?: string | null; seats?: SeatRef[] }
 
-/** PDF personal: halaman 1-2 = undangan resmi (nama tamu + perusahaan ditulis di slot kosong), halaman 3 = QR Code registrasi + meja/kursi + tautan lokasi, halaman 4 = rundown.
+/** PDF personal: halaman 1-2 = undangan resmi (nama tamu + perusahaan ditulis di slot kosong), halaman 3 = QR Code registrasi + nomor meja + tautan lokasi, halaman 4 = rundown.
  *  Dibangun dari PDF dasar vektor (scripts/build-invitation-assets.py): teks tetap tajam di zoom berapa pun, logo & piala resolusi tinggi. */
 export async function buildInvitationPdf(o: PdfInput): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb, PDFName, PDFString } = await import('pdf-lib')
@@ -44,7 +44,7 @@ export async function buildInvitationPdf(o: PdfInput): Promise<Uint8Array> {
   const q = 184, qx = (W - q) / 2, qy = H - 116 - q - 8
   qp.drawRectangle({ x: qx - 8, y: qy - 8, width: q + 16, height: q + 16, color: white, borderColor: gold, borderWidth: 2 })
   qp.drawImage(png, { x: qx, y: qy, width: q, height: q })
-  // Tata letak (jarak dari atas halaman, pt): QR 124-308, kode, [meja & kursi], instruksi, tombol lokasi. Semua rata tengah.
+  // Tata letak (jarak dari atas halaman, pt): QR 124-308, kode, [nomor meja], instruksi, tombol lokasi. Semua rata tengah.
   const code = o.code, cw = bold.widthOfTextAtSize(code, 13), top = H - (qy + q)   // top = 146
   qp.drawText(code, { x: (W - cw) / 2, y: qy - 28, size: 13, font: bold, color: gold })
   let cur = top + q + 36   // garis dasar kode dari atas halaman

@@ -31,8 +31,8 @@ interface RLog { id: string; tenant_id: string; activity_type: string; old_name:
 export interface ReportContext { seats?: Map<string, string>; event: EventSettings | null; generatedAt: Date; /** tautan undangan per tenant (hanya diisi saat mengunduh) */ links?: Map<string, string>; tenants: TRow[]; clogs: CLog[]; rlogs: RLog[]; people: Map<string, string> }
 
 function seatMap(asg: { tenant_id: string | null; table_no: number; seat_no: number }[]) {
-  const by = new Map<string, string[]>(); asg.forEach(a => { if (a.tenant_id) by.set(a.tenant_id, [...(by.get(a.tenant_id) || []), `M${a.table_no}-K${a.seat_no}`]) })
-  return new Map([...by].map(([k, v]) => [k, v.sort((x, y) => x.localeCompare(y, 'id', { numeric: true })).join(', ')]))
+  const by = new Map<string, number[]>(); asg.forEach(a => { if (a.tenant_id) by.set(a.tenant_id, [...(by.get(a.tenant_id) || []), a.table_no]) })
+  return new Map([...by].map(([k, v]) => [k, `Meja ${[...new Set(v)].sort((x, y) => x - y).join(', ')}`]))
 }
 export async function loadReportContext(): Promise<ReportContext> {
   const [ev, tenants, invs, atts, reps, clogs, rlogs, users, asg] = await Promise.all([
@@ -69,7 +69,7 @@ export function buildReport(id: ReportId, c: ReportContext): Report {
   }
   if (id === 'tenant') return { id, title: 'Data Seluruh Tenant', sheet: 'Data Tenant', file: 'data-tenant', landscape: true, kind: 'table',
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'ID Tenant', key: 'id', width: 38 }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama Penerima', key: 'contact', width: 24 }, { header: 'Jabatan', key: 'position', width: 24 },
-      { header: 'Email Perusahaan', key: 'email', width: 30 }, { header: 'Nomor WhatsApp', key: 'wa', width: 17 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Meja · Kursi', key: 'seat', width: 18 }, ...(c.links ? [{ header: 'Tautan Undangan', key: 'link', width: 20, type: 'link' as const }] : []), { header: 'Status Undangan', key: 'inv', width: 46 }, { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' as const }],
+      { header: 'Email Perusahaan', key: 'email', width: 30 }, { header: 'Nomor WhatsApp', key: 'wa', width: 17 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Meja', key: 'seat', width: 16 }, ...(c.links ? [{ header: 'Tautan Undangan', key: 'link', width: 20, type: 'link' as const }] : []), { header: 'Status Undangan', key: 'inv', width: 46 }, { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' as const }],
     rows: T.map((t, i) => ({ no: i + 1, id: t.id, company: t.company_name, contact: t.contact_name || '', position: t.position || '', email: t.company_email || '', wa: t.whatsapp_number || '', code: inv(t)?.invitation_code || '', seat: c.seats?.get(t.id) || '', link: c.links?.get(t.id) || '', inv: invStatus(t), att: att(t) ? 'Hadir' : 'Belum hadir' })) }
   if (id === 'kehadiran') return { id, title: 'Detail Kehadiran Tenant', sheet: 'Detail Kehadiran', file: 'detail-kehadiran', landscape: true, kind: 'table', totals: ['nama', 'adj', 'akhir'],
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 32 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Nama Perwakilan', key: 'names', width: 34 }, { header: 'Status Perwakilan', key: 'status', width: 18 },

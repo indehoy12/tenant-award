@@ -6,7 +6,7 @@ import { brand } from '../lib/brand'
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 const CHECK = 'M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3'
 
-interface Inv { active: boolean; code: string; qr_token?: string; company_name: string; contact_name: string | null; position?: string | null; seats?: { table: number; seat: number }[]; checked_in_at: string | null
+interface Inv { active: boolean; code: string; qr_token?: string; company_name: string; contact_name: string | null; position?: string | null; seats?: { table: number }[]; checked_in_at: string | null
   event: { event_name: string; google_maps_url: string | null } | null }
 
 /** Rasio halaman undangan resmi (A5) */

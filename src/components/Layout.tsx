@@ -22,7 +22,7 @@ export const MENU: Group[] = [
   { label: 'Undangan', icon: <Mail size={18} />, roles: ADM, items: [
     { label: 'Link & QR Code', to: '/app/undangan/generate' }, { label: 'Daftar Undangan', to: '/app/undangan' },
     { label: 'Distribusi Undangan', to: '/app/undangan/distribusi' }] },
-  { label: 'Seating', icon: <Armchair size={18} />, items: [{ label: 'Denah Interaktif', to: '/app/seating' }, { label: 'Alokasi Kursi', to: '/app/seating/alokasi', roles: ADM }, { label: 'Manajemen Meja', to: '/app/seating/meja', roles: ADM }] },
+  { label: 'Seating', icon: <Armchair size={18} />, items: [{ label: 'Denah Interaktif', to: '/app/seating' }, { label: 'Alokasi Meja', to: '/app/seating/alokasi', roles: ADM }, { label: 'Manajemen Meja', to: '/app/seating/meja', roles: ADM }] },
   { label: 'Registrasi Acara', icon: <ScanLine size={18} />, items: [
     { label: 'Dashboard Registrasi', to: '/app/registrasi' }, { label: 'Scan QR Code', to: '/app/registrasi/scan' },
     { label: 'Data Kehadiran', to: '/app/registrasi/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/registrasi/riwayat' }] },
