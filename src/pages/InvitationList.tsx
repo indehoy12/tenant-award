@@ -5,7 +5,6 @@ import { callFn } from '../lib/api'
 import { downloadBlob, fmtDateTime, slug } from '../lib/utils'
 import { useTenants } from '../lib/data'
 import { useEvent } from '../lib/event'
-import { useSeating } from '../lib/seating'
 import { getLink, useLinkPrefetch, type LinkItem } from '../lib/links'
 import { buildInvitationPdf, pdfFileName } from '../lib/invitationPdf'
 import type { Invitation, TenantRow } from '../lib/types'
@@ -33,20 +32,17 @@ function QrModal({ item, onClose }: { item: RevealItem; onClose: () => void }) {
 }
 
 export default function InvitationList() {
-  const ui = useUI(), q = useTenants(), { event } = useEvent(), seating = useSeating()
+  const ui = useUI(), q = useTenants(), { event } = useEvent()
   const [qr, setQr] = useState<RevealItem | null>(null)
   const rows: Row[] = (q.data || []).flatMap(t => { const i = t.invitations?.find(x => x.is_active); return i ? [{ ...t, inv: i }] : [] })
   useLinkPrefetch(rows.map(r => r.inv))   // tautan dimuat di latar belakang: QR, salin, dan PDF langsung siap
   const show = async (r: Row) => { try { setQr({ ...await getLink(r.inv, { action: 'unduh_qr', text: `Melihat QR ${r.company_name}` }), company_name: r.company_name }) } catch (e) { void ui.error((e as Error).message) } }
-  const pdfOf = (r: Row, it: LinkItem) => buildInvitationPdf({ guest: r.contact_name?.trim() || 'Valued Guest', position: r.position, company: r.company_name, token: it.token, code: it.code, mapsUrl: event?.google_maps_url,
-    seats: (seating.tenant.get(r.id) || []).filter(x => x.kind === 'assigned').map(x => ({ table: x.table_no, seat: x.seat_no })) })
+  const pdfOf = (r: Row, it: LinkItem) => buildInvitationPdf({ guest: r.contact_name?.trim() || 'Valued Guest', position: r.position, company: r.company_name, token: it.token, code: it.code, mapsUrl: event?.google_maps_url })
   const pdf = async (r: Row) => {
-    if (seating.loading) return void ui.error('Data meja & kursi masih dimuat. Coba lagi sebentar.')
     const ok = await ui.run(async () => { const it = await getLink(r.inv, { action: 'unduh_qr', text: `Mengunduh PDF undangan ${r.company_name}` }); downloadBlob(new Blob([await pdfOf(r, it) as BlobPart], { type: 'application/pdf' }), pdfFileName(r.company_name)); return true }, { loading: 'Membuat PDF…', success: 'PDF undangan diunduh' }); void ok
   }
   const pdfZip = async () => {
     if (!rows.length) return void ui.error('Belum ada undangan untuk diunduh.')
-    if (seating.loading) return void ui.error('Data meja & kursi masih dimuat. Coba lagi sebentar.')
     await ui.run(async () => {
       const JSZip = (await import('jszip')).default, z = new JSZip(), by = new Map(rows.map(r => [r.inv.id, r])), used = new Set<string>()
       for (let i = 0; i < rows.length; i += 50) for (const it of await reveal(rows.slice(i, i + 50).map(r => r.inv.id))) {

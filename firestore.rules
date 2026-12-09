@@ -26,9 +26,5 @@ service cloud.firestore {
     match /overview/{id} { allow read: if staff(); }
     match /checkin_logs/{id} { allow read: if staff(); }
     match /rep_logs/{id} { allow read: if staff(); }
-    // seating: staf boleh melihat (denah, meja, kursi); perubahan hanya lewat fungsi `seating` (admin)
-    match /seating_tables/{id} { allow read: if staff(); }
-    match /seating_assignments/{id} { allow read: if staff(); }
-    match /seating_logs/{id} { allow read: if admin(); }
   }
 }

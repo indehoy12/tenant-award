@@ -1,4 +1,4 @@
-// Pembaca XLSX/CSV bersama untuk halaman import (tenant & meja). Mencari baris judul otomatis di tiap sheet.
+// Pembaca XLSX/CSV bersama untuk halaman import tenant. Mencari baris judul otomatis di tiap sheet.
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 export const cellStr = (v: unknown): string => {
   if (v == null) return ''

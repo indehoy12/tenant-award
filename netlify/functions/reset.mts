@@ -1,12 +1,11 @@
 // Reset / pembersihan data uji coba secara massal (HANYA Superadmin). Aksi: counts | reset_checkin | reset_all
 //  - reset_checkin : mengosongkan semua check-in (kehadiran + riwayat check-in) dan mengembalikan status perwakilan ke "terdaftar".
 //                    Tenant, perwakilan, undangan, dan QR TETAP ADA (QR yang sudah discan bisa discan lagi). Log aktivitas (audit) tidak pernah dihapus.
-//  - reset_all     : menghapus SEMUA tenant, perwakilan, undangan/QR, kehadiran, KURSI (alokasi + cadangan), dan log terkait. Akun pengguna, pengaturan acara, pengaturan sistem,
-//                    dan MEJA (konfigurasi denah) tetap. Kursi wajib ikut dihapus, kalau tidak denah menampilkan meja "terisi" padahal tenant-nya sudah kosong.
+//  - reset_all     : menghapus SEMUA tenant, perwakilan, undangan/QR, kehadiran dan log terkait. Akun pengguna, pengaturan acara, dan pengaturan sistem tetap.
 // Kedua aksi menuntut kata konfirmasi yang diketik pengguna (diperiksa lagi di server) dan dicatat di log aktivitas.
 import { json, configError, requireCaller, isResponse, audit, guard, nowIso } from '../lib/common.mts'
 
-const COUNT_COLS = ['tenants', 'representatives', 'invitations', 'attendance', 'checkin_logs', 'rep_logs', 'distribution_logs', 'import_logs', 'seating_assignments'] as const
+const COUNT_COLS = ['tenants', 'representatives', 'invitations', 'attendance', 'checkin_logs', 'rep_logs', 'distribution_logs', 'import_logs'] as const
 const CONFIRM = { reset_checkin: 'RESET', reset_all: 'HAPUS SEMUA' } as const
 
 export default (req: Request) => guard(async () => {
@@ -30,7 +29,7 @@ export default (req: Request) => guard(async () => {
   if (b.action === 'reset_all') {
     const before: Record<string, number> = {}
     await Promise.all(COUNT_COLS.map(async n => { before[n] = (await db.collection(n).count().get()).data().count }))
-    for (const n of ['attendance', 'checkin_logs', 'rep_logs', 'representatives', 'overview', 'invitations', 'tokens', 'tenants', 'distribution_logs', 'import_logs', 'seating_assignments', 'seating_logs']) await wipe(n)
+    for (const n of ['attendance', 'checkin_logs', 'rep_logs', 'representatives', 'overview', 'invitations', 'tokens', 'tenants', 'distribution_logs', 'import_logs']) await wipe(n)
     await audit(c, 'reset_semua', 'pengaturan_sistem', 'Semua data tenant, undangan, dan check-in dihapus (reset uji coba)', { old: before })
     return json({ ok: true, deleted: before })
   }

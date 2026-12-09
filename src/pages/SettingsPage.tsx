@@ -171,18 +171,18 @@ function WaTab() {
 type ResetKind = 'reset_checkin' | 'reset_all'
 const RESET: Record<ResetKind, { title: string; word: string; btn: string; body: (n: Counts) => ReactNode }> = {
   reset_checkin: { title: 'Reset semua check-in', word: 'RESET', btn: 'Reset check-in', body: n => <>Menghapus <b>{n.attendance}</b> data kehadiran dan <b>{n.checkin_logs}</b> riwayat check-in, lalu mengembalikan status semua perwakilan menjadi “terdaftar”. Tenant, perwakilan, dan QR tetap ada, jadi QR yang sudah discan bisa discan lagi.</> },
-  reset_all: { title: 'Hapus SEMUA data tenant', word: 'HAPUS SEMUA', btn: 'Hapus semua data', body: n => <>Menghapus <b>{n.tenants}</b> tenant, <b>{n.representatives}</b> perwakilan, <b>{n.invitations}</b> undangan/QR, <b>{n.seating_assignments}</b> kursi yang teralokasi (termasuk cadangan), serta seluruh data check-in, log pengiriman, dan log impor. <b>Meja</b>, akun pengguna, dan pengaturan acara tetap. <b>QR lama tidak akan berlaku lagi.</b></> },
+  reset_all: { title: 'Hapus SEMUA data tenant', word: 'HAPUS SEMUA', btn: 'Hapus semua data', body: n => <>Menghapus <b>{n.tenants}</b> tenant, <b>{n.representatives}</b> perwakilan, <b>{n.invitations}</b> undangan/QR, serta seluruh data check-in, log pengiriman, dan log impor. Akun pengguna, dan pengaturan acara tetap. <b>QR lama tidak akan berlaku lagi.</b></> },
 }
-interface Counts { tenants: number; representatives: number; invitations: number; attendance: number; checkin_logs: number; rep_logs: number; distribution_logs: number; import_logs: number; seating_assignments: number }
+interface Counts { tenants: number; representatives: number; invitations: number; attendance: number; checkin_logs: number; rep_logs: number; distribution_logs: number; import_logs: number }
 function ResetSection() {
   const ui = useUI(), q = useQuery(() => callFn<Counts>('reset', { action: 'counts' }), [])
   const [kind, setKind] = useState<ResetKind | null>(null), [word, setWord] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
-  const n: Counts = q.data || { tenants: 0, representatives: 0, invitations: 0, attendance: 0, checkin_logs: 0, rep_logs: 0, distribution_logs: 0, import_logs: 0, seating_assignments: 0 }
+  const n: Counts = q.data || { tenants: 0, representatives: 0, invitations: 0, attendance: 0, checkin_logs: 0, rep_logs: 0, distribution_logs: 0, import_logs: 0 }
   const close = () => { if (!busy) { setKind(null); setWord(''); setErr('') } }
   const run = async () => {
     if (!kind) return
     setBusy(true); setErr('')
-    try { await callFn('reset', { action: kind, confirm: word }); setBusy(false); setKind(null); setWord(''); void ui.success(kind === 'reset_all' ? 'Semua data dihapus' : 'Check-in direset', kind === 'reset_all' ? 'Tenant dan kursi kosong; meja tetap ada. Siap impor data tamu baru.' : 'Semua tenant kembali berstatus belum check-in.'); void q.reload() }
+    try { await callFn('reset', { action: kind, confirm: word }); setBusy(false); setKind(null); setWord(''); void ui.success(kind === 'reset_all' ? 'Semua data dihapus' : 'Check-in direset', kind === 'reset_all' ? 'Semua data tenant dihapus. Siap impor data tamu baru.' : 'Semua tenant kembali berstatus belum check-in.'); void q.reload() }
     catch (e) { setErr((e as Error).message); void ui.error((e as Error).message, 'Gagal'); setBusy(false) }
   }
   const cfg = kind ? RESET[kind] : null

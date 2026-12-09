@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Building2, Mail, ScanLine, FileBarChart, Users, ShieldCheck, Settings, ChevronsLeft, ChevronsRight, Menu, X, LogOut, KeyRound, ChevronDown, Armchair } from 'lucide-react'
+import { LayoutDashboard, Building2, Mail, ScanLine, FileBarChart, Users, ShieldCheck, Settings, ChevronsLeft, ChevronsRight, Menu, X, LogOut, KeyRound, ChevronDown } from 'lucide-react'
 import { Trophy } from './Brand'
 import { useAuth } from '../lib/auth'
 import { useEvent } from '../lib/event'
@@ -22,7 +22,6 @@ export const MENU: Group[] = [
   { label: 'Undangan', icon: <Mail size={18} />, roles: ADM, items: [
     { label: 'Link & QR Code', to: '/app/undangan/generate' }, { label: 'Daftar Undangan', to: '/app/undangan' },
     { label: 'Distribusi Undangan', to: '/app/undangan/distribusi' }] },
-  { label: 'Seating', icon: <Armchair size={18} />, items: [{ label: 'Denah Interaktif', to: '/app/seating' }, { label: 'Alokasi Kursi', to: '/app/seating/alokasi', roles: ADM }, { label: 'Manajemen Meja', to: '/app/seating/meja', roles: ADM }] },
   { label: 'Registrasi Acara', icon: <ScanLine size={18} />, items: [
     { label: 'Dashboard Registrasi', to: '/app/registrasi' }, { label: 'Scan QR Code', to: '/app/registrasi/scan' },
     { label: 'Data Kehadiran', to: '/app/registrasi/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/registrasi/riwayat' }] },
@@ -62,7 +61,7 @@ export function Layout() {
   // Data dimuat di latar belakang sejak masuk, jadi berpindah menu langsung menampilkan isi (tanpa menunggu unduhan per halaman).
   useEffect(() => {
     if (!role) return
-    const rel: (() => void)[] = [warmCol('overview'), warmCol('seating_tables'), warmCol('seating_assignments')]
+    const rel: (() => void)[] = [warmCol('overview')]
     let t = 0
     if (role !== 'petugas') t = window.setTimeout(() => { ['invitations', 'tenants', 'attendance', 'representatives'].forEach(n => rel.push(warmCol(n))) }, 1200)
     return () => { window.clearTimeout(t); rel.forEach(f => f()) }

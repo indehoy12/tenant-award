@@ -10,7 +10,6 @@ const Dashboard = lazy(() => import('./pages/Dashboard')), Tenants = lazy(() => 
 const InvitationList = lazy(() => import('./pages/InvitationList')), GenerateQR = lazy(() => import('./pages/GenerateQR')), Distribution = lazy(() => import('./pages/Distribution'))
 const RegDashboard = lazy(() => import('./pages/RegDashboard')), Scanner = lazy(() => import('./pages/Scanner')), Attendance = lazy(() => import('./pages/Attendance')), CheckinHistory = lazy(() => import('./pages/CheckinHistory'))
 const Reports = lazy(() => import('./pages/Reports')), Users = lazy(() => import('./pages/Users')), Roles = lazy(() => import('./pages/Roles')), ActivityPage = lazy(() => import('./pages/ActivityPage'))
-const Seating = lazy(() => import('./pages/Seating'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 // Halaman dimuat di latar belakang setelah login (bertahap, tidak mengganggu), jadi berpindah menu tidak menunggu unduhan.
@@ -56,9 +55,6 @@ export default function App() {
           <Route path="registrasi/scan" element={G(ALL, <Scanner />)} />
           <Route path="registrasi/kehadiran" element={G(ALL, <Attendance />)} />
           <Route path="registrasi/riwayat" element={G(ALL, <CheckinHistory />)} />
-          <Route path="seating" element={G(ALL, <Seating tab="denah" />)} />
-          <Route path="seating/alokasi" element={G(ADM, <Seating tab="alokasi" />)} />
-          <Route path="seating/meja" element={G(ADM, <Seating tab="meja" />)} />
           <Route path="laporan" element={G(ADM, <Reports />)} />
           <Route path="laporan/*" element={<Navigate to="/app/laporan" replace />} />
           <Route path="pengguna" element={G(SUP, <Users />)} />

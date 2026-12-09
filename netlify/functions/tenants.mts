@@ -1,13 +1,10 @@
 // Data tenant dan perwakilan (admin). Semua perubahan dicatat ke audit log / riwayat perwakilan di sini (pengganti pemicu SQL).
 // Aksi: create | update | delete | rep_add | rep_rename | rep_status | rep_delete | import_chunk | import_log
-// Hapus tenant juga melepas kursinya; import_chunk boleh membawa kolom kursi (teks "Meja 3 · Kursi 1, 2") sehingga tenant + kursi masuk sekaligus.
 import { randomUUID } from 'node:crypto'
 import { json, configError, requireCaller, isResponse, auditRow, auditData, audit, nowIso, guard, HttpError, BatchWriter, siteUrl, deriveToken, hashToken, newCode, type Caller } from '../lib/common.mts'
 import { newInvitation } from '../lib/invite.mts'
 import { overviewDoc, syncTenant, type RepDoc } from '../lib/overview.mts'
 import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
-import { parseSeatSpec, type SeatPos } from '../../shared/seatspec.ts'
-import { sid, seatProblem } from '../../shared/seatcheck.ts'
 
 const ID_RE = /^[0-9a-f-]{36}$/i
 const STATUS = ['terdaftar', 'hadir', 'tidak_hadir', 'digantikan']
@@ -96,12 +93,10 @@ async function remove(c: Caller, b: Record<string, unknown>) {
   const db = c.db, ref = db.collection('tenants').doc(id), s = await ref.get(), o = s.data()
   if (!o || o.deleted_at) return json({ error: 'Tenant tidak ditemukan.' }, 404)
   const ts = nowIso(), invs = await db.collection('invitations').where('tenant_id', '==', id).where('is_active', '==', true).get()
-  const w = new BatchWriter(db), seats = await db.collection('seating_assignments').where('tenant_id', '==', id).get()
+  const w = new BatchWriter(db)
   await w.update(ref, { deleted_at: ts, updated_at: ts })
   for (const i of invs.docs) await w.update(i.ref, { is_active: false, updated_at: ts })
-  for (const x of seats.docs) await w.delete(x.ref)   // kursi dilepas agar tidak jadi kursi "yatim" di denah
   await w.flush()
-  if (seats.size) await db.collection('seating_logs').add({ action: 'lepas_tenant_dihapus', tenant_id: id, kursi: seats.docs.map(x => x.id), performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
   await Promise.all([syncTenant(db, id), audit(c, 'delete', 'tenant', 'tenants delete', { old: { company_name: o.company_name, company_email: o.company_email ?? null, whatsapp_number: o.whatsapp_number ?? null }, new: { deleted_at: ts } })])
   return json({ ok: true })
 }
@@ -124,7 +119,6 @@ async function rep(c: Caller, b: Record<string, unknown>) {
   if (!o) return json({ error: 'Perwakilan tidak ditemukan.' }, 404)
   if (b.action === 'rep_delete') {
     await ref.delete(); await log(o.tenant_id, id, 'hapus', { old_name: o.representative_name, old_status: o.attendance_status })
-    for (const x of (await db.collection('seating_assignments').where('representative_id', '==', id).get()).docs) await x.ref.update({ representative_id: null, label: null, updated_at: ts })   // kursi tetap milik tenant, tanpa nama
     await syncTenant(db, o.tenant_id); await auditRow(c, 'perwakilan', 'tenant_representatives', 'delete', o, null)
     return json({ ok: true })
   }
@@ -133,14 +127,13 @@ async function rep(c: Caller, b: Record<string, unknown>) {
   if (b.action === 'rep_status') { const s = String(b.status || ''); if (!STATUS.includes(s)) return json({ error: 'Status perwakilan tidak valid.' }, 400); patch.attendance_status = s }
   const nw = { ...o, ...patch, updated_by: c.uid, updated_at: ts }
   await ref.update({ ...patch, updated_by: c.uid, updated_at: ts })
-  if (patch.representative_name) for (const x of (await db.collection('seating_assignments').where('representative_id', '==', id).get()).docs) await x.ref.update({ label: patch.representative_name, updated_at: ts })
   if (patch.representative_name && patch.representative_name !== o.representative_name) await log(o.tenant_id, id, 'ganti_nama', { old_name: o.representative_name, new_name: nw.representative_name, old_status: o.attendance_status, new_status: nw.attendance_status })
   else if (patch.attendance_status && patch.attendance_status !== o.attendance_status) await log(o.tenant_id, id, nw.attendance_status === 'digantikan' ? 'digantikan' : 'ubah_status', { old_name: o.representative_name, new_name: nw.representative_name, old_status: o.attendance_status, new_status: nw.attendance_status })
   await syncTenant(db, o.tenant_id); await auditRow(c, 'perwakilan', 'tenant_representatives', 'update', o, nw)
   return json({ ok: true })
 }
 
-interface ImpRow { line?: number; company?: string; contact?: string; position?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[]; seats?: string }
+interface ImpRow { line?: number; company?: string; contact?: string; position?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[] }
 /** Import bertahap (maks. 25 baris per panggilan; browser memanggil berulang). Baris bermasalah dikembalikan beserta alasannya.
  *  Duplikat dicek dengan query `name_key in (...)` (maks. 30 nilai), BUKAN membaca seluruh koleksi tenant di setiap panggilan. */
 export async function importChunk(c: Caller, b: Record<string, unknown>, base: string) {
@@ -149,48 +142,23 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
   const db = c.db, ts = nowIso(), w = new BatchWriter(db), updateExisting = b.update_existing === true
   const keys = [...new Set(rows.map(r => str(r.company, 200)).filter((x): x is string => !!x).map(nameKey))], have = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>()
   if (keys.length) for (const d of (await db.collection('tenants').where('name_key', 'in', keys).get()).docs) if (!d.data().deleted_at) have.set(d.data().name_key as string, d)
-  // Kursi (opsional): meja + kursi terisi yang relevan dibaca SEKALI per kelompok, lalu setiap baris diperiksa terhadapnya.
-  const spec = new Map<ImpRow, { seats: SeatPos[]; error?: string }>(rows.map(r => [r, parseSeatSpec(r.seats)]))
-  const want = [...spec.values()].flatMap(x => x.seats), tables = new Map<number, number>(), taken = new Map<string, FirebaseFirestore.DocumentData>(), claimed = new Set<string>()
-  if (want.length) {
-    for (const d of (await db.collection('seating_tables').get()).docs) tables.set(d.data().number as number, d.data().capacity as number)
-    for (const d of await db.getAll(...want.map(s => db.collection('seating_assignments').doc(sid(s.table, s.seat))))) if (d.exists) taken.set(d.id, d.data()!)
-  }
-  /** Menulis kursi untuk satu tenant: kursi ke-i diberi perwakilan ke-i (bila ada), sisanya tanpa nama. */
-  const seat = async (tenantId: string, company: string, seats: SeatPos[], reps: { id: string; name: string }[]) => {
-    for (let i = 0; i < seats.length; i++) {
-      const id = sid(seats[i].table, seats[i].seat), rep = reps[i]
-      await w.set(db.collection('seating_assignments').doc(id), { id, table_no: seats[i].table, seat_no: seats[i].seat, kind: 'assigned', tenant_id: tenantId, company_name: company, representative_id: rep?.id ?? null, label: rep?.name ?? null, created_at: ts, updated_at: ts })
-    }
-  }
-  let ok = 0, updated = 0, seated = 0; const touched: string[] = [], made = new Set<string>(); const failed: { line: number; name: string; reason: string }[] = []
+  let ok = 0, updated = 0; const touched: string[] = [], made = new Set<string>(); const failed: { line: number; name: string; reason: string }[] = []
   for (const r of rows) {
     const line = Number(r.line) || 0, row = clean({ company_name: r.company, contact_name: r.contact, position: r.position, company_email: r.email, whatsapp_number: r.wa, company_address: r.address, notes: r.notes })
     if (typeof row === 'string') { failed.push({ line, name: String(r.company || ''), reason: row }); continue }
-    const key = nameKey(row.company_name), dup = have.get(key), sp = spec.get(r)!
+    const key = nameKey(row.company_name), dup = have.get(key)
     if (made.has(key)) { failed.push({ line, name: row.company_name, reason: 'Duplikat dalam file' }); continue }
-    if (sp.error) { failed.push({ line, name: row.company_name, reason: sp.error }); continue }
     if (dup) {
       // Import ulang: hanya melengkapi/memperbarui kontak dari file (nilai kosong di file tidak pernah menimpa data yang ada)
       const o = dup.data(), patch: Record<string, string> = {}
       for (const k of ['contact_name', 'position', 'company_email', 'whatsapp_number', 'company_address', 'notes'] as const) { const v = row[k]; if (updateExisting && v && v !== o[k]) patch[k] = v }
-      // Kursi: yang sudah dipegang tenant ini dilewati; sisanya diisi bila bebas (import ulang aman diulang).
-      const add = sp.seats.filter(s => taken.get(sid(s.table, s.seat))?.tenant_id !== dup.id)
-      if (!Object.keys(patch).length && !add.length) { failed.push({ line, name: row.company_name, reason: sp.seats.length ? 'Sudah ada, kursi sudah sesuai' : updateExisting ? 'Sudah ada, tidak ada perubahan' : 'Duplikat' }); continue }
-      if (add.length) { const bad = seatProblem(add, tables, taken, claimed); if (bad) { failed.push({ line, name: row.company_name, reason: bad }); continue } }
+      if (!Object.keys(patch).length) { failed.push({ line, name: row.company_name, reason: updateExisting ? 'Sudah ada, tidak ada perubahan' : 'Duplikat' }); continue }
       if (Object.keys(patch).length) {
         await w.update(dup.ref, { ...patch, updated_at: ts }); touched.push(dup.id)
         await w.set(db.collection('activity_logs').doc(), auditData(c, 'update', 'tenant', 'tenants update (import ulang)', { old: Object.fromEntries(Object.keys(patch).map(k => [k, o[k] ?? null])), new: patch }))
       }
-      if (add.length) {
-        const [reps, mine] = await Promise.all([db.collection('representatives').where('tenant_id', '==', dup.id).get(), db.collection('seating_assignments').where('tenant_id', '==', dup.id).get()])
-        const used = new Set(mine.docs.map(d => d.data().representative_id).filter(Boolean))
-        const free = reps.docs.map(d => d.data() as RepDoc).filter(x => x.attendance_status !== 'digantikan' && !used.has(x.id)).sort((a, z) => a.created_at.localeCompare(z.created_at)).map(x => ({ id: x.id, name: x.representative_name }))
-        await seat(dup.id, o.company_name as string, add, free); seated += add.length; touched.push(dup.id)
-      }
       updated++; continue
     }
-    if (sp.seats.length) { const bad = seatProblem(sp.seats, tables, taken, claimed); if (bad) { failed.push({ line, name: row.company_name, reason: bad }); continue } }
     made.add(key)
     const id = randomUUID(), names = repNames(r.reps), doc = { id, ...row, name_key: key, created_at: ts, updated_at: ts, deleted_at: null }, reps: RepDoc[] = []
     await w.set(db.collection('tenants').doc(id), doc)
@@ -201,13 +169,12 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
       await w.set(db.collection('rep_logs').doc(), { tenant_id: id, representative_id: rid, activity_type: 'tambah', old_name: null, new_name: n, old_status: null, new_status: 'terdaftar', reason: null, performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts })
     }
     await w.set(db.collection('overview').doc(id), overviewDoc(id, doc, inv.code, null, reps, inv.tokenHash))
-    await seat(id, row.company_name, sp.seats, reps.map(x => ({ id: x.id, name: x.representative_name }))); seated += sp.seats.length
-    await w.set(db.collection('activity_logs').doc(), auditData(c, 'insert', 'tenant', 'tenants insert', { new: { ...row, perwakilan: names.length ? names : undefined, kursi: sp.seats.length ? sp.seats.length : undefined } }))
+    await w.set(db.collection('activity_logs').doc(), auditData(c, 'insert', 'tenant', 'tenants insert', { new: { ...row, perwakilan: names.length ? names : undefined } }))
     ok++
   }
   await w.flush()
   for (const id of touched) await syncTenant(db, id)
-  return json({ ok, updated, seated, failed })
+  return json({ ok, updated, failed })
 }
 
 async function importLog(c: Caller, b: Record<string, unknown>) {
