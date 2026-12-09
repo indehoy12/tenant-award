@@ -20,7 +20,7 @@ export const REPORTS: { id: ReportId; title: string; desc: string; sheet: string
   { id: 'rekap', sheet: 'Rekap Perwakilan', title: 'Rekap Jumlah Perwakilan', desc: 'Jumlah nama, hadir, tidak hadir, penyesuaian, dan jumlah akhir per tenant.' },
 ]
 
-interface TRow { id: string; company_name: string; contact_name: string | null; position?: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null
+interface TRow { id: string; company_name: string; contact_name: string | null; position?: string | null; category?: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null
   invitations: Pick<Invitation, 'id' | 'invitation_code' | 'email_status' | 'whatsapp_status' | 'is_active'>[]
   attendance: { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number } | { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number }[] | null
   tenant_representatives: { id: string; representative_name: string; attendance_status: RepStatus; created_at: string }[] }
@@ -35,6 +35,7 @@ export async function loadReportContext(): Promise<ReportContext> {
   return { event: ev.exists() ? ({ id: ev.id, ...ev.data() } as EventSettings) : null, generatedAt: new Date(), tenants: joinTenants(tenants, invs, atts, reps) as unknown as TRow[], people: new Map(users.map(p => [p.id, p.full_name])) }
 }
 
+const TENANT_ROLE = 'Perwakilan tenant (Direksi/PIC)', PERSON_CATEGORY = new Set(['VIP', 'Dewan Juri', 'BOD KITB'])
 const live = (c: ReportContext) => c.tenants.filter(t => !t.deleted_at)
 const inv = (t: TRow) => t.invitations?.find(i => i.is_active) || null
 const att = (t: TRow) => one(t.attendance)
@@ -58,9 +59,9 @@ export function buildReport(id: ReportId, c: ReportContext): Report {
       columns: [{ header: 'Keterangan', key: 'k', width: 46 }, { header: 'Nilai', key: 'v', width: 52, align: 'left' }], rows: kv.map(([k, v]) => ({ k, v })) }
   }
   if (id === 'tenant') return { id, title: 'Data Seluruh Tenant', sheet: 'Data Tenant', file: 'data-tenant', landscape: true, kind: 'table',
-    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'ID Tenant', key: 'id', width: 38 }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama Penerima', key: 'contact', width: 24 }, { header: 'Jabatan', key: 'position', width: 24 },
-      { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' as const }],
-    rows: T.map((t, i) => ({ no: i + 1, id: t.id, company: t.company_name, contact: t.contact_name || '', position: t.position || '', att: att(t) ? 'Hadir' : 'Belum hadir' })) }
+    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Tamu', key: 'guest', width: 34 }, { header: 'Jabatan', key: 'position', width: 36 },
+      { header: 'Instansi / Perusahaan', key: 'company', width: 40 }, { header: 'Status Kehadiran', key: 'att', width: 18, align: 'center' as const }],
+    rows: T.map((t, i) => ({ no: i + 1, guest: t.contact_name || '', position: t.position || (PERSON_CATEGORY.has(t.category || '') ? '' : TENANT_ROLE), company: t.company_name, att: att(t) ? 'Hadir' : 'Belum hadir' })) }
   if (id === 'kehadiran') return { id, title: 'Detail Kehadiran Tenant', sheet: 'Detail Kehadiran', file: 'detail-kehadiran', landscape: true, kind: 'table', totals: ['nama', 'adj', 'akhir'],
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 32 }, { header: 'Nama Perwakilan', key: 'names', width: 34 }, { header: 'Status Perwakilan', key: 'status', width: 18 },
       { header: 'Jumlah Nama', key: 'nama', width: 12, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' },

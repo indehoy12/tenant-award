@@ -5,8 +5,8 @@ import { validEmail, validWa, waNumber } from './utils'
 
 /* ----------------------------------------------------------------- Tenant */
 export const TENANT_ALIAS: Record<string, string[]> = {
-  company: ['namaperusahaan', 'namatenant', 'namaperusahaantenant', 'perusahaan', 'tenant', 'company', 'companyname'],
-  contact: ['namakontak', 'kontak', 'namapenerima', 'penerima', 'namapic', 'pic', 'contactname', 'contact'],
+  company: ['namaperusahaan', 'namatenant', 'namaperusahaantenant', 'perusahaan', 'instansiperusahaan', 'tenant', 'company', 'companyname'],
+  contact: ['tamu', 'namakontak', 'kontak', 'namapenerima', 'penerima', 'namapic', 'pic', 'contactname', 'contact'],
   category: ['kategori', 'category', 'kelompok', 'jeniskategori'],
   position: ['jabatan', 'posisi', 'position', 'title', 'jabatanpenerima'],
   email: ['email', 'emailperusahaan', 'emailaddress', 'surel'],
@@ -30,7 +30,7 @@ export function planTenants(tsh: SheetData, ctx: { existing: Tenant[] }): { rows
   const rows: Parsed[] = []
   tsh.rows.forEach((x, i) => {
     const company = get(x, 'company'); if (!company && !Object.values(x).some(v => String(v).trim())) return
-    const p: Parsed = { line: tsh.lines[i] ?? i + 2, company, contact: get(x, 'contact'), position: get(x, 'position'), category: get(x, 'category'), email: get(x, 'email'), wa: waNumber(get(x, 'wa')), address: get(x, 'address'), notes: get(x, 'notes'), reps: (get(x, 'reps') || get(x, 'contact')).split(/[;\n|]/).map(s => s.trim()).filter(Boolean), state: 'valid' }
+    const p: Parsed = { line: tsh.lines[i] ?? i + 2, company, contact: get(x, 'contact'), position: get(x, 'position').startsWith('Perwakilan tenant') ? '' : get(x, 'position'), category: get(x, 'category'), email: get(x, 'email'), wa: waNumber(get(x, 'wa')), address: get(x, 'address'), notes: get(x, 'notes'), reps: (get(x, 'reps') || get(x, 'contact')).split(/[;\n|]/).map(s => s.trim()).filter(Boolean), state: 'valid' }
     if (!company) { p.state = 'error'; p.reason = 'Nama perusahaan kosong' }
     else if (p.email && !validEmail(p.email)) { p.state = 'error'; p.reason = 'Format email tidak valid' }
     else if (get(x, 'wa') && !validWa(p.wa)) { p.state = 'error'; p.reason = 'Nomor WhatsApp bukan nomor HP valid (08… atau 628…)' }
