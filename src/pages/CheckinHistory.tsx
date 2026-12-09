@@ -20,7 +20,7 @@ export default function CheckinHistory() {
     { key: 'p', header: 'Petugas', render: r => <span className="text-xs">{r.performed_by_name || '-'}</span> },
   ]
   return <>
-    <PageHeader title="Riwayat Check-in" subtitle="Catatan check-in, perubahan jumlah, dan pemindaian ulang." />
+    <PageHeader title="Riwayat Check-in" />
     <DataTable rows={q.data || keep.current} columns={cols} rowKey={r => r.id} loading={q.loading && !keep.current.length} error={q.error} onRetry={q.reload} initialSort={{ key: 't', dir: 'desc' }}
       searchText={r => `${r.company_name} ${r.invitation_code || ''} ${r.performed_by_name || ''} ${r.reason || ''}`} searchPlaceholder="Cari tenant, petugas, alasan…" filterFn={f ? (r => r.activity_type === f) : undefined}
       filters={<select className="input !w-auto" aria-label="Filter aktivitas" value={f} onChange={e => setF(e.target.value)}><option value="">Semua aktivitas</option>{Object.entries(ACTIVITY_LABEL).filter(([k]) => TONE[k]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}

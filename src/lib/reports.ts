@@ -2,9 +2,9 @@ import { readAll, joinTenants } from './data'
 import { REP_LABEL, fmtDate, hhmm, one } from './utils'
 import { getDoc, doc } from 'firebase/firestore'
 import { db } from './firebase'
-import type { ActivityLog, EventSettings, Invitation, Profile, Representative, RepStatus, Tenant } from './types'
+import type { EventSettings, Invitation, Profile, Representative, RepStatus, Tenant } from './types'
 
-export type ReportId = 'ringkasan' | 'tenant' | 'kehadiran' | 'riwayat' | 'rekap'
+export type ReportId = 'ringkasan' | 'tenant' | 'kehadiran' | 'rekap'
 export type Cell = string | number | Date | null
 export interface ReportCol { header: string; key: string; width: number; type?: 'text' | 'int' | 'datetime' | 'link'; align?: 'left' | 'center' | 'right' }
 export interface Report {
@@ -17,7 +17,6 @@ export const REPORTS: { id: ReportId; title: string; desc: string; sheet: string
   { id: 'ringkasan', sheet: 'Ringkasan Acara', title: 'Ringkasan Acara', desc: 'Informasi acara, total tenant, undangan, kehadiran, dan persentase.' },
   { id: 'tenant', sheet: 'Data Tenant', title: 'Data Seluruh Tenant', desc: 'Seluruh tenant beserta nama penerima, jabatan, dan status kehadiran.' },
   { id: 'kehadiran', sheet: 'Detail Kehadiran', title: 'Detail Kehadiran Tenant', desc: 'Nama perwakilan dan statusnya, jumlah nama/penyesuaian/akhir, waktu check-in, petugas.' },
-  { id: 'riwayat', sheet: 'Riwayat Check-in', title: 'Riwayat Check-in', desc: 'Nama perwakilan yang hadir, jumlah hadir, dan waktu check-in tiap tenant.' },
   { id: 'rekap', sheet: 'Rekap Perwakilan', title: 'Rekap Jumlah Perwakilan', desc: 'Jumlah nama, hadir, tidak hadir, penyesuaian, dan jumlah akhir per tenant.' },
 ]
 
@@ -67,15 +66,8 @@ export function buildReport(id: ReportId, c: ReportContext): Report {
       { header: 'Jumlah Nama', key: 'nama', width: 12, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' },
       { header: 'Waktu Check-in', key: 'time', width: 18, type: 'datetime', align: 'center' }, { header: 'Petugas Registrasi', key: 'by', width: 22 }],
     rows: T.filter(att).map((t, i) => { const k = counts(t), a = att(t)!, ns = names(t); return { no: i + 1, company: t.company_name, names: ns.map(r => r.representative_name).join('\n'), status: ns.map(r => REP_LABEL[r.attendance_status]).join('\n'), nama: k.nama, adj: k.adj, akhir: k.akhir, time: new Date(a.checked_in_at), by: (a.checked_in_by && c.people.get(a.checked_in_by)) || '' } }) }
-  if (id === 'rekap') return { id, title: 'Rekap Jumlah Perwakilan', sheet: 'Rekap Perwakilan', file: 'rekap-perwakilan', landscape: true, kind: 'table', totals: ['nama', 'hadir', 'absen', 'adj', 'akhir'],
+  return { id: 'rekap', title: 'Rekap Jumlah Perwakilan', sheet: 'Rekap Perwakilan', file: 'rekap-perwakilan', landscape: true, kind: 'table', totals: ['nama', 'hadir', 'absen', 'adj', 'akhir'],
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 36 }, { header: 'Jumlah Nama Perwakilan', key: 'nama', width: 14, type: 'int', align: 'center' }, { header: 'Perwakilan Hadir', key: 'hadir', width: 12, type: 'int', align: 'center' },
       { header: 'Perwakilan Tidak Hadir', key: 'absen', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' }, { header: 'Status Kehadiran Tenant', key: 'att', width: 18, align: 'center' }],
     rows: T.map((t, i) => { const k = counts(t); return { no: i + 1, company: t.company_name, nama: k.nama, hadir: k.hadir, absen: k.absen, adj: k.adj, akhir: k.akhir, att: att(t) ? 'Hadir' : 'Belum hadir' } }) }
-  // riwayat: satu baris per tenant yang sudah check-in, berurutan menurut waktu check-in
-  const rows = T.filter(att).map(t => ({ t, a: att(t)! })).sort((x, y) => x.a.checked_in_at.localeCompare(y.a.checked_in_at))
-  return { id: 'riwayat', title: 'Riwayat Check-in', sheet: 'Riwayat Check-in', file: 'riwayat-checkin', landscape: true, kind: 'table',
-    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama yang Hadir', key: 'nn', width: 34 },
-      { header: 'Jumlah Hadir', key: 'nc', width: 12, type: 'int', align: 'center' }, { header: 'Waktu Check-in', key: 'time', width: 19, type: 'datetime', align: 'center' }],
-    rows: rows.map(({ t, a }, i) => ({ no: i + 1, company: t.company_name, nn: names(t).filter(r => r.attendance_status === 'hadir').map(r => r.representative_name).join('\n'), nc: counts(t).akhir, time: new Date(a.checked_in_at) })) }
 }
-export type { ActivityLog }

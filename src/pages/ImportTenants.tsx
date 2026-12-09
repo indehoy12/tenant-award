@@ -9,8 +9,8 @@ import type { Tenant } from '../lib/types'
 import { downloadBlob, toCsv } from '../lib/utils'
 import { Alert, Badge, PageHeader, Section, useUI } from '../components/ui'
 
-const HEAD = ['Nama Perusahaan', 'Nama Kontak', 'Jabatan', 'Email', 'WhatsApp', 'Alamat', 'Perwakilan', 'Catatan']
-const SAMPLE = ['PT Contoh Sejahtera', 'Budi Santoso', 'Direktur Operasional', 'info@contoh.co.id', '081234567890', 'Jl. Merdeka No. 1, Jakarta', 'Andi; Citra', 'Tenant contoh']
+const HEAD = ['Nama Perusahaan', 'Kategori', 'Nama Kontak', 'Jabatan', 'Email', 'WhatsApp', 'Alamat', 'Perwakilan', 'Catatan']
+const SAMPLE = ['PT Contoh Sejahtera', 'Tenant Industri', 'Budi Santoso', 'Direktur Operasional', 'info@contoh.co.id', '081234567890', 'Jl. Merdeka No. 1, Jakarta', 'Andi; Citra', 'Tenant contoh']
 const MAX_ROWS = 1000
 
 export default function ImportTenants() {
@@ -41,7 +41,7 @@ export default function ImportTenants() {
       for (let i = 0; i < todo.length; i += 25) {   // bertahap: 25 baris per permintaan ke server
         const part = todo.slice(i, i + 25)
         try {
-          const r = await callFn<{ ok: number; updated?: number; failed: { line: number; name: string; reason: string }[] }>('tenants', { action: 'import_chunk', update_existing: true, rows: part.map(x => ({ line: x.line, company: x.company, contact: x.contact, position: x.position, email: x.email, wa: x.wa, address: x.address, notes: x.notes, reps: x.reps })) })
+          const r = await callFn<{ ok: number; updated?: number; failed: { line: number; name: string; reason: string }[] }>('tenants', { action: 'import_chunk', update_existing: true, rows: part.map(x => ({ line: x.line, company: x.company, contact: x.contact, position: x.position, category: x.category, email: x.email, wa: x.wa, address: x.address, notes: x.notes, reps: x.reps })) })
           ok += r.ok; updated += r.updated || 0; failed.push(...r.failed)
         } catch (e) { part.forEach(x => failed.push({ line: x.line, name: x.company, reason: (e as Error).message || 'Gagal disimpan' })) }
       }
@@ -54,28 +54,26 @@ export default function ImportTenants() {
   const tpl = async (kind: 'xlsx' | 'csv') => {
     if (kind === 'csv') return downloadBlob(new Blob([toCsv(HEAD, [SAMPLE])], { type: 'text/csv;charset=utf-8' }), 'template-import-tenant.csv')
     const ExcelJS = (await import('exceljs')).default, wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Tenant')
-    ws.addRow(HEAD).font = { bold: true }; ws.addRow(SAMPLE); ws.columns = [30, 24, 26, 28, 18, 36, 30, 28].map(width => ({ width }))
-    ws.getColumn(5).numFmt = '@'
+    ws.addRow(HEAD).font = { bold: true }; ws.addRow(SAMPLE); ws.columns = [30, 20, 24, 26, 28, 18, 36, 30, 28].map(width => ({ width }))
+    ws.getColumn(6).numFmt = '@'
     downloadBlob(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'template-import-tenant.xlsx')
   }
 
   return (
     <>
-      <PageHeader title="Import Tenant" subtitle="Unggah file XLSX atau CSV, periksa pratinjau, lalu konfirmasi." actions={<>
+      <PageHeader title="Import Tenant" actions={<>
         <button className="btn btn-secondary" onClick={() => void tpl('xlsx')}><Download size={16} /> Template XLSX</button>
         <button className="btn btn-secondary" onClick={() => void tpl('csv')}><Download size={16} /> Template CSV</button></>} />
       <div className="space-y-4">
         <Section title="1. Pilih file">
-          <p className="mb-3 text-sm text-slate-600">Kolom: <b>Nama Perusahaan</b> (wajib), Nama Kontak, Jabatan, Email, WhatsApp (email &amp; WhatsApp opsional), Alamat, Perwakilan (pisahkan dengan <code>;</code>), Catatan Maksimal 2 MB / {MAX_ROWS} baris.</p>
-          <p className="mb-3 text-sm text-slate-600">File <b>laporan</b> dari menu Laporan juga bisa diunggah langsung: sheet <b>Data Tenant</b> dibaca otomatis. Tenant baru <b>otomatis mendapat tautan undangan + QR Code</b>. Tenant yang sudah ada tidak diduplikasi; kontaknya diperbarui bila berbeda (aman diulang bila import terputus).</p>
           <input ref={input} type="file" accept=".xlsx,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void parse(f); e.target.value = '' }} />
           <button className="btn btn-primary" onClick={() => input.current?.click()}><Upload size={16} /> Pilih file…</button>
           {file && <span className="ml-3 inline-flex items-center gap-1.5 text-sm text-slate-600"><FileSpreadsheet size={16} /> {file}{sheet ? ` · sheet “${sheet}”` : ''}</span>}
           {err && <div className="mt-3"><Alert tone="error">{err}</Alert></div>}
         </Section>
         {rows && <Section title="2. Pratinjau dan validasi" actions={<div className="flex flex-wrap gap-2"><Badge tone="green">{valid.length} baru</Badge><Badge tone="indigo">{upd.length} diperbarui</Badge><Badge tone="amber">{rows.filter(r => r.state === 'duplicate').length} duplikat</Badge><Badge tone="red">{rows.filter(r => r.state === 'error').length} error</Badge></div>}>
-          <div className="max-h-96 overflow-auto rounded-lg border border-slate-200"><table className="min-w-full text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="th">Baris</th><th className="th">Perusahaan</th><th className="th">Kontak</th><th className="th">Jabatan</th><th className="th">Email</th><th className="th">WhatsApp</th><th className="th">Perwakilan</th><th className="th">Status</th></tr></thead>
-            <tbody className="divide-y divide-slate-100">{rows.map(r => <tr key={r.line} className={r.state === 'error' || r.state === 'duplicate' ? 'bg-slate-50 text-slate-500' : ''}><td className="td">{r.line}</td><td className="td font-medium">{r.company || '-'}</td><td className="td">{r.contact}</td><td className="td">{r.position}</td><td className="td">{r.email}</td><td className="td">{r.wa}</td><td className="td">{r.reps.join(', ')}</td>
+          <div className="max-h-96 overflow-auto rounded-lg border border-slate-200"><table className="min-w-full text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="th">Baris</th><th className="th">Perusahaan</th><th className="th">Kategori</th><th className="th">Kontak</th><th className="th">Jabatan</th><th className="th">Email</th><th className="th">WhatsApp</th><th className="th">Perwakilan</th><th className="th">Status</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">{rows.map(r => <tr key={r.line} className={r.state === 'error' || r.state === 'duplicate' ? 'bg-slate-50 text-slate-500' : ''}><td className="td">{r.line}</td><td className="td font-medium">{r.company || '-'}</td><td className="td">{r.category}</td><td className="td">{r.contact}</td><td className="td">{r.position}</td><td className="td">{r.email}</td><td className="td">{r.wa}</td><td className="td">{r.reps.join(', ')}</td>
               <td className="td">{r.state === 'valid' ? <Badge tone="green">Siap (baru)</Badge> : <Badge tone={r.state === 'error' ? 'red' : r.state === 'update' ? 'indigo' : 'amber'}>{r.reason}</Badge>}</td></tr>)}</tbody></table></div>
           <div className="mt-4 flex justify-end"><button className="btn btn-primary" disabled={!todo.length} onClick={() => void doImport()}>Proses {todo.length} tenant</button></div>
         </Section>}

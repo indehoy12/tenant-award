@@ -228,7 +228,7 @@ function SystemTab() {
 
 export default function SettingsPage({ tab }: { tab: Tab }) {
   return <>
-    <PageHeader title={TITLE[tab]} subtitle={tab === 'acara' ? 'Informasi ini dipakai pada undangan digital, email, WhatsApp, dan laporan.' : undefined} />
+    <PageHeader title={TITLE[tab]} />
     {tab === 'acara' ? <Section title="Informasi acara"><EventForm /></Section> : tab === 'template' ? <TemplateTab /> : tab === 'email' ? <EmailTab /> : tab === 'whatsapp' ? <WaTab /> : <SystemTab />}
   </>
 }

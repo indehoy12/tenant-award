@@ -65,7 +65,7 @@ export default function InvitationList() {
     { key: 'cr', header: 'Dibuat', sort: r => r.inv.created_at, render: r => <span className="text-xs text-slate-500">{fmtDateTime(r.inv.created_at)}</span> },
   ]
   return <>
-    <PageHeader title="Daftar Undangan" subtitle="Satu tenant memiliki satu undangan digital dan satu QR Code unik." actions={<button className="btn btn-secondary" onClick={() => void pdfZip()}><FolderArchive size={16} /> Unduh semua PDF (ZIP)</button>} />
+    <PageHeader title="Daftar Undangan" actions={<button className="btn btn-secondary" onClick={() => void pdfZip()}><FolderArchive size={16} /> Unduh semua PDF (ZIP)</button>} />
     <DataTable rows={rows} columns={cols} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} searchText={r => `${r.company_name} ${r.contact_name || ''} ${r.inv.invitation_code}`} searchPlaceholder="Cari tenant atau kode…" initialSort={{ key: 'tenant', dir: 'asc' }}
       empty="Belum ada undangan. Buat di menu Generate QR Code."
       actions={r => <><button className="btn btn-secondary btn-sm" onClick={() => void show(r)}><QrCode size={14} /> QR</button><button className="btn btn-secondary btn-sm" title="Unduh PDF undangan personal" onClick={() => void pdf(r)}><FileText size={14} /> PDF</button><button className="btn btn-ghost btn-sm text-rose-600" title="Buat ulang QR" aria-label={`Buat ulang QR ${r.company_name}`} onClick={() => void regen(r)}><RefreshCcw size={14} /></button></>} />

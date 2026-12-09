@@ -11,13 +11,13 @@ const STATUS = ['terdaftar', 'hadir', 'tidak_hadir', 'digantikan']
 const str = (v: unknown, max: number) => { const s = String(v ?? '').trim().slice(0, max); return s || null }
 const nameKey = (n: string) => n.trim().toLowerCase()
 
-interface Clean { company_name: string; contact_name: string | null; position: string | null; company_email: string | null; whatsapp_number: string | null; company_address: string | null; notes: string | null }
+interface Clean { company_name: string; contact_name: string | null; position: string | null; category: string | null; company_email: string | null; whatsapp_number: string | null; company_address: string | null; notes: string | null }
 /** Validasi + rapikan isian tenant (sama dengan aturan CHECK pada skema SQL lama). Mengembalikan galat berupa teks. */
 function clean(raw: Record<string, unknown>): Clean | string {
   const company_name = str(raw.company_name, 200); if (!company_name) return 'Nama tenant wajib diisi.'
   const company_email = str(raw.company_email, 200); if (company_email && !isEmail(company_email)) return 'Format email tidak valid.'
   const wa = str(raw.whatsapp_number, 30), whatsapp_number = wa ? normalizePhone(wa) : null; if (whatsapp_number && !isPhone(whatsapp_number)) return 'Nomor WhatsApp bukan nomor HP valid (08… atau 628…).'
-  return { company_name, contact_name: str(raw.contact_name, 200), position: str(raw.position, 150), company_email, whatsapp_number, company_address: str(raw.company_address, 500), notes: str(raw.notes, 2000) }
+  return { company_name, contact_name: str(raw.contact_name, 200), position: str(raw.position, 150), category: str(raw.category, 80), company_email, whatsapp_number, company_address: str(raw.company_address, 500), notes: str(raw.notes, 2000) }
 }
 
 export default (req: Request) => guard(async () => {
@@ -133,7 +133,7 @@ async function rep(c: Caller, b: Record<string, unknown>) {
   return json({ ok: true })
 }
 
-interface ImpRow { line?: number; company?: string; contact?: string; position?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[] }
+interface ImpRow { line?: number; company?: string; contact?: string; position?: string; category?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[] }
 /** Import bertahap (maks. 25 baris per panggilan; browser memanggil berulang). Baris bermasalah dikembalikan beserta alasannya.
  *  Duplikat dicek dengan query `name_key in (...)` (maks. 30 nilai), BUKAN membaca seluruh koleksi tenant di setiap panggilan. */
 export async function importChunk(c: Caller, b: Record<string, unknown>, base: string) {
@@ -144,14 +144,14 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
   if (keys.length) for (const d of (await db.collection('tenants').where('name_key', 'in', keys).get()).docs) if (!d.data().deleted_at) have.set(d.data().name_key as string, d)
   let ok = 0, updated = 0; const touched: string[] = [], made = new Set<string>(); const failed: { line: number; name: string; reason: string }[] = []
   for (const r of rows) {
-    const line = Number(r.line) || 0, row = clean({ company_name: r.company, contact_name: r.contact, position: r.position, company_email: r.email, whatsapp_number: r.wa, company_address: r.address, notes: r.notes })
+    const line = Number(r.line) || 0, row = clean({ company_name: r.company, contact_name: r.contact, position: r.position, category: r.category, company_email: r.email, whatsapp_number: r.wa, company_address: r.address, notes: r.notes })
     if (typeof row === 'string') { failed.push({ line, name: String(r.company || ''), reason: row }); continue }
     const key = nameKey(row.company_name), dup = have.get(key)
     if (made.has(key)) { failed.push({ line, name: row.company_name, reason: 'Duplikat dalam file' }); continue }
     if (dup) {
       // Import ulang: hanya melengkapi/memperbarui kontak dari file (nilai kosong di file tidak pernah menimpa data yang ada)
       const o = dup.data(), patch: Record<string, string> = {}
-      for (const k of ['contact_name', 'position', 'company_email', 'whatsapp_number', 'company_address', 'notes'] as const) { const v = row[k]; if (updateExisting && v && v !== o[k]) patch[k] = v }
+      for (const k of ['contact_name', 'position', 'category', 'company_email', 'whatsapp_number', 'company_address', 'notes'] as const) { const v = row[k]; if (updateExisting && v && v !== o[k]) patch[k] = v }
       if (!Object.keys(patch).length) { failed.push({ line, name: row.company_name, reason: updateExisting ? 'Sudah ada, tidak ada perubahan' : 'Duplikat' }); continue }
       if (Object.keys(patch).length) {
         await w.update(dup.ref, { ...patch, updated_at: ts }); touched.push(dup.id)
