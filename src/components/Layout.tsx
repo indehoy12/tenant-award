@@ -26,6 +26,7 @@ export const MENU: Group[] = [
   { label: 'Registrasi Acara', icon: <ScanLine size={18} />, items: [
     { label: 'Dashboard Registrasi', to: '/app/registrasi' }, { label: 'Scan QR Code', to: '/app/registrasi/scan' },
     { label: 'Data Kehadiran', to: '/app/registrasi/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/registrasi/riwayat' }] },
+  { label: 'Golf 12 Des', icon: <ScanLine size={18} />, items: [{ label: 'Tamu & Check-in Golf', to: '/app/golf' }, { label: 'Laporan Golf', to: '/app/golf/laporan', roles: ADM }] },
   { label: 'Laporan', icon: <FileBarChart size={18} />, roles: ADM, items: [{ label: 'Laporan', to: '/app/laporan' }] },
   { label: 'Manajemen Pengguna', icon: <Users size={18} />, roles: SUP, items: [
     { label: 'Data Pengguna', to: '/app/pengguna' }, { label: 'Tambah Pengguna', to: '/app/pengguna/tambah' }, { label: 'Role dan Hak Akses', to: '/app/pengguna/role' }] },

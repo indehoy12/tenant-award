@@ -86,9 +86,10 @@ export function planTenants(tsh: SheetData, rsh: SheetData[], ctx: { existing: T
     const company = get(x, 'company'); if (!company && !Object.values(x).some(v => String(v).trim())) return
     const sp = parseTableSpec(get(x, 'table'))
     const p: Parsed = { line: tsh.lines[i] ?? i + 2, company, contact: get(x, 'contact'), position: get(x, 'position'), email: get(x, 'email'), wa: waNumber(get(x, 'wa')), address: get(x, 'address'), notes: get(x, 'notes'), reps: get(x, 'reps').split(/[;\n|]/).map(s => s.trim()).filter(Boolean), table: get(x, 'table'), placeCount: 0, state: 'valid' }
+    const skipped: string[] = []   // email/WA salah format dikosongkan, baris tetap diimport
+    if (p.email && !validEmail(p.email)) { p.email = ''; skipped.push('email') }
+    if (get(x, 'wa') && !validWa(p.wa)) { p.wa = ''; skipped.push('WhatsApp') }
     if (!company) { p.state = 'error'; p.reason = 'Nama perusahaan kosong' }
-    else if (p.email && !validEmail(p.email)) { p.state = 'error'; p.reason = 'Format email tidak valid' }
-    else if (get(x, 'wa') && !validWa(p.wa)) { p.state = 'error'; p.reason = 'Nomor WhatsApp bukan nomor HP valid (08… atau 628…)' }
     else if (seen.has(company.toLowerCase())) { p.state = 'duplicate'; p.reason = 'Duplikat di dalam file' }
     else if (sp.error) { p.state = 'error'; p.reason = sp.error }
     else {
@@ -106,6 +107,7 @@ export function planTenants(tsh: SheetData, rsh: SheetData[], ctx: { existing: T
         if (al.error) { p.state = 'error'; p.reason = al.error } else p.placeCount = need
       }
     }
+    if (skipped.length) p.reason = [p.reason, `${skipped.join(' & ')} tidak valid, dikosongkan`].filter(Boolean).join(' · ')
     rows.push(p)
   })
   // Sheet "Cadangan": satu baris per meja (kolom Meja + Jumlah Cadangan). Jumlah = target cadangan di meja itu; yang sudah ada tidak ditambah dua kali.
