@@ -10,8 +10,20 @@ export default async (req: Request) => guard(async () => {
     const g = ID.test(id) ? (await fdb().collection('golf_guests').doc(id).get()).data() : undefined
     return g ? json({ name: g.name }) : json({ error: 'Undangan tidak ditemukan.' }, 404)
   }
+  const b = await req.json()
+  if (b.action === 'rsvp') {   // publik: formulir konfirmasi; tidak mengembalikan id/link undangan
+    const name = String(b.name || '').trim().slice(0, 40), company = String(b.company || '').trim().slice(0, 60)
+    if (!name || !['ikut', 'tidak'].includes(b.rsvp)) throw new HttpError('Isi nama dan pilihan kehadiran.')
+    const col = fdb().collection('golf_guests'), docs = (await col.get()).docs
+    const old = docs.find(d => String(d.data().name).toLowerCase() === name.toLowerCase())
+    const data = { rsvp: b.rsvp, rsvp_at: nowIso(), ...(company ? { company } : {}) }
+    if (old) await col.doc(old.id).update(data)
+    else if (docs.length >= 600) throw new HttpError('Formulir sudah penuh. Hubungi panitia.')
+    else await col.doc(randomBytes(12).toString('hex')).set({ name, created_at: nowIso(), checked_in_at: null, ...data })
+    return json({ ok: true })
+  }
   const c = await requireCaller(req, ['superadmin', 'admin', 'petugas']); if (isResponse(c)) return c
-  const b = await req.json(), col = c.db.collection('golf_guests'), admin = c.profile.role !== 'petugas'
+  const col = c.db.collection('golf_guests'), admin = c.profile.role !== 'petugas'
   if (b.action === 'list') return json({ guests: (await col.orderBy('name').get()).docs.map(d => ({ id: d.id, ...d.data() })) })
   if (b.action === 'checkin') {
     if (!ID.test(b.id)) throw new HttpError('QR bukan undangan golf.')
@@ -23,6 +35,14 @@ export default async (req: Request) => guard(async () => {
     })
   }
   if (!admin) throw new HttpError('Anda tidak berwenang.', 403)
+  if (b.action === 'add_one') {
+    const t = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
+    const name = t(b.name, 40); if (!name) throw new HttpError('Nama tamu wajib diisi.')
+    if ((await col.get()).docs.some(d => String(d.data().name).toLowerCase() === name.toLowerCase())) throw new HttpError('Nama itu sudah ada di daftar tamu.', 409)
+    let wa = t(b.wa, 30).replace(/\D/g, ''); if (wa.startsWith('0')) wa = '62' + wa.slice(1); else if (wa.startsWith('8')) wa = '62' + wa
+    await col.doc(randomBytes(12).toString('hex')).set({ name, company: t(b.company, 60), position: t(b.position, 60), wa, created_at: nowIso(), checked_in_at: null })
+    return json({ ok: true })
+  }
   if (b.action === 'add') {
     const names = (b.names as string[]).map(n => String(n).trim().slice(0, 40)).filter(Boolean).slice(0, 400)
     const have = new Set((await col.get()).docs.map(d => String(d.data().name).toLowerCase()))

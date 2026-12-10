@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { callFn } from '../lib/api'
 
-interface Guest { name: string; checked_in_at: string | null; checked_in_by?: string }
+interface Guest { name: string; checked_in_at: string | null; checked_in_by?: string; rsvp?: string; company?: string }
 const wib = (s: string) => new Date(s).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })
 
 export default function GolfReport() {
@@ -9,8 +9,8 @@ export default function GolfReport() {
   useEffect(() => { callFn('golf', { action: 'list' }).then(r => setList(r.guests)).catch(e => setErr(e.message)) }, [])
   if (!list) return <p>{err || 'Memuat…'}</p>
   const hadir = list.filter(g => g.checked_in_at).length
-  const rows = list.map((g, i) => [i + 1, g.name, g.checked_in_at ? 'Hadir' : 'Belum hadir', g.checked_in_at ? wib(g.checked_in_at) : '', g.checked_in_by || ''])
-  const head = ['No', 'Nama Tamu', 'Status', 'Waktu Check-in (WIB)', 'Petugas']
+  const rows = list.map((g, i) => [i + 1, g.name, g.checked_in_at ? 'Hadir' : 'Belum hadir', g.checked_in_at ? wib(g.checked_in_at) : '', g.checked_in_by || '', g.rsvp === 'ikut' ? 'Ikut' : g.rsvp === 'tidak' ? 'Tidak ikut' : '', g.company || ''])
+  const head = ['No', 'Nama Tamu', 'Status', 'Waktu Check-in (WIB)', 'Petugas', 'Konfirmasi', 'Perusahaan/Divisi']
   const download = async () => {
     try {
       const { default: ExcelJS } = await import('exceljs')
@@ -20,7 +20,7 @@ export default function GolfReport() {
       ws.addRow([])
       ws.addRow(head).font = { bold: true }
       ws.addRows(rows)
-      ;[6, 36, 14, 24, 24].forEach((w, i) => { ws.getColumn(i + 1).width = w })
+      ;[6, 36, 14, 24, 24, 14, 30].forEach((w, i) => { ws.getColumn(i + 1).width = w })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]))
       a.download = 'Laporan Golf IBEX 2026.xlsx'; a.click()
