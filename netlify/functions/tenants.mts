@@ -1,5 +1,5 @@
 // Data tenant dan perwakilan (admin). Semua perubahan dicatat ke audit log / riwayat perwakilan di sini (pengganti pemicu SQL).
-// Aksi: create | update | delete | rep_add | rep_rename | rep_status | rep_delete | import_chunk | import_log
+// Aksi: create | update | delete | rep_add | rep_rename | rep_status | rep_delete | import_sync | import_chunk | import_log
 // Hapus tenant juga melepas tempatnya di meja; import_chunk boleh membawa kolom meja (teks "Meja 3") sehingga tenant + penempatan masuk sekaligus.
 import { randomUUID } from 'node:crypto'
 import { json, configError, requireCaller, isResponse, auditRow, auditData, audit, nowIso, guard, HttpError, BatchWriter, siteUrl, deriveToken, hashToken, newCode, type Caller } from '../lib/common.mts'
@@ -8,6 +8,7 @@ import { overviewDoc, syncTenant, type RepDoc } from '../lib/overview.mts'
 import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
 import { parseTableSpec } from '../../shared/seatspec.ts'
 import { sid, allocateSlots, type Slot } from '../../shared/seatcheck.ts'
+import { planSync, type SyncRow, type SyncSeat, type SyncRep } from '../../shared/syncplan.ts'
 
 const ID_RE = /^[0-9a-f-]{36}$/i
 const STATUS = ['terdaftar', 'hadir', 'tidak_hadir', 'digantikan']
@@ -33,6 +34,7 @@ export default (req: Request) => guard(async () => {
     case 'update': return update(c, b)
     case 'delete': return remove(c, b)
     case 'rep_add': case 'rep_rename': case 'rep_status': case 'rep_delete': return rep(c, b)
+    case 'import_sync': return importSync(c, b)
     case 'import_chunk': return importChunk(c, b, `${siteUrl(req)}/undangan`)
     case 'import_log': return importLog(c, b)
   }
@@ -138,6 +140,47 @@ async function rep(c: Caller, b: Record<string, unknown>) {
   else if (patch.attendance_status && patch.attendance_status !== o.attendance_status) await log(o.tenant_id, id, nw.attendance_status === 'digantikan' ? 'digantikan' : 'ubah_status', { old_name: o.representative_name, new_name: nw.representative_name, old_status: o.attendance_status, new_status: nw.attendance_status })
   await syncTenant(db, o.tenant_id); await auditRow(c, 'perwakilan', 'tenant_representatives', 'update', o, nw)
   return json({ ok: true })
+}
+
+/** Langkah pertama mode "samakan dengan file", dijalankan sekali SEBELUM import_chunk dengan SELURUH baris file:
+ *  hapus (soft delete) tenant yang tidak ada di file, samakan perwakilan, dan lepas penempatan yang berbeda dari file.
+ *  import_chunk sesudahnya menempatkan ulang tenant yang belum punya meja. Aman diulang. */
+export async function importSync(c: Caller, b: Record<string, unknown>) {
+  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 1000) as SyncRow[]
+  if (!rows.some(r => str(r.company, 200))) return json({ error: 'File tidak berisi data; tidak ada yang dihapus.' }, 400)
+  const db = c.db, ts = nowIso(), w = new BatchWriter(db)
+  const [tn, as, rp, at, inv] = await Promise.all(['tenants', 'seating_assignments', 'representatives', 'attendance', 'invitations'].map(n => db.collection(n).get()))
+  const plan = planSync({
+    rows, hasTable: b.hasTable === true, reserve: Array.isArray(b.reserve) ? b.reserve as [number, number][] : null,
+    tenants: tn.docs.filter(d => !d.data().deleted_at).map(d => ({ id: d.id, company_name: d.data().company_name as string })),
+    seats: as.docs.map(d => ({ ...d.data(), id: d.id }) as SyncSeat), reps: rp.docs.map(d => ({ ...d.data(), id: d.id }) as SyncRep),
+    checkedIn: new Set(at.docs.map(d => d.id)),
+  })
+  const gone = new Set(plan.remove.map(t => t.id)), touched = new Set<string>(gone), release = new Set(plan.release)
+  const logBase = { reason: 'Disamakan dengan file import', performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts }
+  // Lepas penempatan lebih dulu: bila proses terputus, mengulang import akan melengkapinya.
+  for (const d of as.docs) if (release.has(d.id)) await w.delete(d.ref)
+  for (const t of plan.remove) {
+    await w.update(db.collection('tenants').doc(t.id), { deleted_at: ts, updated_at: ts })
+    await w.set(db.collection('activity_logs').doc(), auditData(c, 'delete', 'tenant', 'tenants delete (tidak ada di file import)', { old: { company_name: t.company_name } }))
+  }
+  for (const i of inv.docs) if (gone.has(i.data().tenant_id) && i.data().is_active) await w.update(i.ref, { is_active: false, updated_at: ts })
+  for (const r of plan.repDelete) {
+    touched.add(r.tenant_id)
+    await w.delete(db.collection('representatives').doc(r.id))
+    await w.set(db.collection('rep_logs').doc(), { tenant_id: r.tenant_id, representative_id: r.id, activity_type: 'hapus', old_name: r.representative_name, new_name: null, old_status: r.attendance_status, new_status: null, ...logBase })
+  }
+  for (const [i, r] of plan.repAdd.entries()) {
+    const id = randomUUID(), at2 = new Date(Date.parse(ts) + i).toISOString()   // waktu berurutan agar urutan nama di file terjaga
+    touched.add(r.tenant_id)
+    await w.set(db.collection('representatives').doc(id), { id, tenant_id: r.tenant_id, representative_name: r.name, attendance_status: 'terdaftar', created_at: at2, updated_at: ts, created_by: c.uid, updated_by: c.uid })
+    await w.set(db.collection('rep_logs').doc(), { tenant_id: r.tenant_id, representative_id: id, activity_type: 'tambah', old_name: null, new_name: r.name, old_status: null, new_status: 'terdaftar', ...logBase })
+  }
+  await w.flush()
+  for (const id of touched) await syncTenant(db, id)
+  const res = { removed: plan.remove.length, released: release.size, kept: plan.kept.map(t => t.company_name) }
+  await audit(c, 'delete', 'tenant', `Samakan dengan file: ${res.removed} tenant dihapus, ${res.released} penempatan dilepas`, { old: { tenant: plan.remove.map(t => t.company_name) } })
+  return json({ ok: true, ...res })
 }
 
 interface ImpRow { line?: number; company?: string; contact?: string; position?: string; email?: string; wa?: string; address?: string; notes?: string; reps?: string[]; table?: string }

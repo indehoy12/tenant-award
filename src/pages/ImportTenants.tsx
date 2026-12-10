@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Download, Eraser, FileSpreadsheet, Upload } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { callFn } from '../lib/api'
 import { useCol } from '../lib/live'
 import { seatFn, useSeating } from '../lib/seating'
-import { readSheets } from '../lib/sheet'
-import { isCompanyHead, isReserveHead, planTenants, splitSheets, type Parsed, type Reserve } from '../lib/importPlan'
-import type { Representative, Tenant } from '../lib/types'
+import { norm, readSheets, type SheetData } from '../lib/sheet'
+import { isCompanyHead, isReserveHead, planTenants, splitSheets, TENANT_ALIAS } from '../lib/importPlan'
+import { planSync } from '../../shared/syncplan'
+import type { AttendanceOverview, Representative, Tenant } from '../lib/types'
 import { downloadBlob, toCsv } from '../lib/utils'
 import { Alert, Badge, PageHeader, Section, useUI } from '../components/ui'
 
@@ -16,31 +17,53 @@ const MAX_ROWS = 1000
 
 export default function ImportTenants() {
   const ui = useUI(), existing = useCol<Tenant>('tenants'), repsCol = useCol<Representative>('representatives'), seating = useSeating(), input = useRef<HTMLInputElement>(null)
-  const [file, setFile] = useState(''), [sheet, setSheet] = useState(''), [rows, setRows] = useState<Parsed[] | null>(null), [resv, setResv] = useState<Reserve[]>([]), [err, setErr] = useState('')
-  const [result, setResult] = useState<{ total: number; ok: number; updated: number; seated: number; reserved: number; failed: { line: number; name: string; reason: string }[] } | null>(null)
+  const overview = useCol<AttendanceOverview>('overview')
+  const [file, setFile] = useState(''), [sheet, setSheet] = useState(''), [data, setData] = useState<{ tsh: SheetData; rsh: SheetData[] } | null>(null), [sync, setSync] = useState(false), [err, setErr] = useState('')
+  const [result, setResult] = useState<{ total: number; ok: number; updated: number; seated: number; reserved: number; removed: number; failed: { line: number; name: string; reason: string }[] } | null>(null)
 
   const parse = async (f: File) => {
-    setErr(''); setRows(null); setResv([]); setResult(null); setFile(f.name); setSheet('')
+    setErr(''); setData(null); setSync(false); setResult(null); setFile(f.name); setSheet('')
     try {
       const { tenant: tsh, reserve: rsh } = splitSheets(await readSheets(f, cells => isCompanyHead(cells) || isReserveHead(cells)))
       if (!tsh) throw new Error('Kolom "Nama Perusahaan" tidak ditemukan di sheet mana pun. Gunakan template atau sheet "Data Tenant" dari laporan.')
       setSheet(tsh.name === 'csv' ? '' : tsh.name)
       if (!tsh.rows.length) throw new Error('File kosong.')
       if (tsh.rows.length > MAX_ROWS) throw new Error(`Maksimal ${MAX_ROWS} baris per import.`)
-      const repCount = new Map<string, number>(); repsCol.rows.forEach(r => { if (r.attendance_status !== 'digantikan') repCount.set(r.tenant_id, (repCount.get(r.tenant_id) || 0) + 1) })
-      const plan = planTenants(tsh, rsh, { existing: existing.rows, tables: seating.tables, seats: [...seating.asg, ...seating.orphans], repCount })   // penempatan sisa tenant terhapus (orphans) tetap dianggap terisi sampai dibersihkan
-      if (!plan.rows.length) throw new Error('Tidak ada baris data.')
-      setRows(plan.rows); setResv(plan.resv)
+      if (!tsh.rows.some(x => Object.values(x).some(v => String(v).trim()))) throw new Error('Tidak ada baris data.')
+      setData({ tsh, rsh })
     } catch (e) { setErr((e as Error).message); void ui.error((e as Error).message, 'File tidak valid') }
   }
+
+  // Pratinjau dihitung ulang saat mode "samakan" diubah atau data di sistem berubah.
+  const view = useMemo(() => {
+    if (!data) return null
+    const ctx = { existing: existing.rows, tables: seating.tables, seats: [...seating.asg, ...seating.orphans] }   // penempatan sisa tenant terhapus (orphans) tetap dianggap terisi sampai dibersihkan
+    const repCount = new Map<string, number>(); repsCol.rows.forEach(r => { if (r.attendance_status !== 'digantikan') repCount.set(r.tenant_id, (repCount.get(r.tenant_id) || 0) + 1) })
+    const base = planTenants(data.tsh, data.rsh, { ...ctx, repCount })
+    if (!sync) return { ...base, diff: null, input: null }
+    const input = {
+      rows: base.rows.map(r => ({ company: r.company, table: r.table, reps: r.reps })),
+      hasTable: data.tsh.headers.some(h => TENANT_ALIAS.table.includes(norm(h))),
+      reserve: data.rsh.length ? base.resv.filter(r => r.state !== 'error').map(r => [r.table, r.count] as [number, number]) : null,
+    }
+    const diff = planSync({ ...input, tenants: ctx.existing.filter(t => !t.deleted_at), seats: ctx.seats, reps: repsCol.rows, checkedIn: new Set(overview.rows.filter(o => o.checked_in).map(o => o.tenant_id)) })
+    const gone = new Set(diff.remove.map(t => t.id)), freed = new Set(diff.release)
+    return { ...planTenants(data.tsh, data.rsh, { ...ctx, existing: ctx.existing.filter(t => !gone.has(t.id)), seats: ctx.seats.filter(a => !freed.has(a.id)), repCount: diff.repCount }), diff, input }
+  }, [data, sync, existing.rows, repsCol.rows, overview.rows, seating.tables, seating.asg, seating.orphans])
+  const rows = view?.rows || null, resv = view?.resv || [], diff = view?.diff || null
+  const loading = existing.loading || repsCol.loading || overview.loading || seating.loading
+  const syncChanges = diff ? diff.remove.length + diff.release.length + diff.repAdd.length + diff.repDelete.length : 0
+  const blocked = loading || (sync && (existing.error || repsCol.error || overview.error || !!rows?.some(r => r.state === 'error') || resv.some(r => r.state === 'error')))
 
   const valid = rows?.filter(r => r.state === 'valid') || [], upd = rows?.filter(r => r.state === 'update') || [], todo = [...valid, ...upd], rvOk = resv.filter(r => r.state === 'valid')
   const seatsInFile = todo.reduce((n, r) => n + r.placeCount, 0), noTables = !seating.loading && !seating.tables.length && (rows?.some(r => r.table.trim()) || resv.length > 0)
   const doImport = async () => {
-    if (!rows || (!todo.length && !rvOk.length)) return
-    if (!await ui.confirm({ title: 'Konfirmasi import', text: <>{valid.length} tenant baru akan disimpan{upd.length ? <>, {upd.length} tenant yang sudah ada akan diperbarui</> : null}. {seatsInFile > 0 && <>{seatsInFile} orang akan ditempatkan di meja dan </>}{rvOk.reduce((n, r) => n + r.count, 0)} tempat cadangan akan diperiksa/ditambahkan. {rows.length - todo.length} baris dilewati (tidak valid / tidak ada perubahan). Undangan, QR, dan riwayat check-in yang ada tidak disentuh.</>, okLabel: 'Import sekarang' })) return
+    if (!rows || !view || blocked || (!todo.length && !rvOk.length && !syncChanges)) return
+    if (!await ui.confirm({ title: 'Konfirmasi import', danger: !!diff?.remove.length, text: <>{diff && <><b>{diff.remove.length} tenant yang tidak ada di file akan DIHAPUS</b> (undangan &amp; QR-nya tidak bisa dipakai lagi) dan {diff.release.length} penempatan dilepas/disusun ulang. </>}{valid.length} tenant baru akan disimpan{upd.length ? <>, {upd.length} tenant yang sudah ada akan diperbarui</> : null}. {seatsInFile > 0 && <>{seatsInFile} orang akan ditempatkan di meja dan </>}{rvOk.reduce((n, r) => n + r.count, 0)} tempat cadangan akan diperiksa/ditambahkan. {rows.length - todo.length} baris dilewati (tidak valid / tidak ada perubahan). {diff ? 'Undangan & QR tenant yang tetap ada, serta riwayat check-in, tidak disentuh.' : 'Undangan, QR, dan riwayat check-in yang ada tidak disentuh.'}</>, okLabel: 'Import sekarang' })) return
     const res = await ui.run(async () => {
       let ok = 0, updated = 0, seated = 0, reserved = 0; const failed = rows.filter(r => r.state !== 'valid' && r.state !== 'update').map(r => ({ line: r.line, name: r.company, reason: r.reason || '' }))
+      // Harus berhasil dulu; bila gagal, import dibatalkan.
+      const synced = view.input ? await callFn<{ removed: number }>('tenants', { action: 'import_sync', ...view.input }) : null
       for (let i = 0; i < todo.length; i += 25) {   // bertahap: 25 baris per permintaan ke server
         const part = todo.slice(i, i + 25)
         try {
@@ -55,9 +78,9 @@ export default function ImportTenants() {
       }
       resv.filter(r => r.state === 'error').forEach(r => failed.push({ line: r.line, name: `Cadangan Meja ${r.table || '?'}`, reason: r.reason }))
       await callFn('tenants', { action: 'import_log', file, total: rows.length + resv.length, success: ok + updated + reserved, failed: failed.length, details: failed.slice(0, 200) }).catch(() => {})
-      return { total: rows.length, ok, updated, seated, reserved, failed }
+      return { total: rows.length, ok, updated, seated, reserved, failed, removed: synced?.removed || 0 }
     }, { loading: 'Mengimport data tamu…' })
-    if (res) { setResult(res); setRows(null); setResv([]) }
+    if (res) { setResult(res); setData(null) }
   }
 
   const cleanOrphans = async () => { if (await ui.confirm({ title: 'Bersihkan penempatan tanpa tenant?', danger: true, okLabel: 'Bersihkan', text: <>{seating.orphans.length} penempatan sisa tenant yang sudah dihapus akan dikosongkan permanen.</> })) await ui.run(() => seatFn({ action: 'cleanup' }), { loading: 'Membersihkan…', success: 'Penempatan tanpa tenant dibersihkan' }) }
@@ -89,13 +112,20 @@ export default function ImportTenants() {
           {noTables && <div className="mt-3"><Alert tone="warning">Belum ada meja di sistem, jadi semua kolom meja akan ditolak. Import meja dulu di <Link className="font-medium underline" to="/app/seating/meja">Manajemen Meja</Link>, lalu unggah ulang file ini.</Alert></div>}
         </Section>
         {rows && <Section title="2. Pratinjau dan validasi" actions={<div className="flex flex-wrap gap-2"><Badge tone="green">{valid.length} baru</Badge><Badge tone="indigo">{upd.length} diperbarui</Badge><Badge tone="amber">{rows.filter(r => r.state === 'duplicate').length} duplikat</Badge><Badge tone="red">{rows.filter(r => r.state === 'error').length} error</Badge><Badge tone="blue">{seatsInFile} orang → meja</Badge><Badge tone="amber">{rvOk.length} meja cadangan</Badge></div>}>
+          <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={sync} onChange={e => setSync(e.target.checked)} />
+            <span><b>Samakan dengan file</b>: tenant dan cadangan yang tidak ada di file dihapus, meja disesuaikan. Yang tidak berubah tidak disentuh. Pastikan file berisi <b>seluruh</b> data; nama perusahaan yang diganti dianggap tenant baru (QR baru).</span></label>
+          {diff && <div className="mb-3 space-y-2">
+            {blocked && !loading && <Alert tone="error">Perbaiki dulu baris yang error (atau muat ulang halaman bila data gagal dibaca) sebelum menyamakan data.</Alert>}
+            <Alert tone="warning">{diff.remove.length} tenant dihapus · {diff.release.length} penempatan dilepas/disusun ulang · {diff.repAdd.length} perwakilan ditambah · {diff.repDelete.length} perwakilan dihapus{diff.kept.length ? ` · ${diff.kept.length} tidak ada di file tetapi sudah check-in (dipertahankan)` : ''}</Alert>
+            {diff.remove.length > 0 && <details className="rounded-lg border border-rose-200 p-3 text-sm"><summary className="cursor-pointer font-medium text-rose-700">Lihat {diff.remove.length} tenant yang akan dihapus</summary><ul className="mt-2 max-h-48 overflow-auto">{diff.remove.map(t => <li key={t.id}>{t.company_name}</li>)}</ul></details>}
+          </div>}
           <div className="max-h-96 overflow-auto rounded-lg border border-slate-200"><table className="min-w-full text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="th">Baris</th><th className="th">Perusahaan</th><th className="th">Kontak</th><th className="th">Jabatan</th><th className="th">Email</th><th className="th">WhatsApp</th><th className="th">Perwakilan</th><th className="th">Meja</th><th className="th">Status</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{rows.map(r => <tr key={r.line} className={r.state === 'error' || r.state === 'duplicate' ? 'bg-slate-50 text-slate-500' : ''}><td className="td">{r.line}</td><td className="td font-medium">{r.company || '-'}</td><td className="td">{r.contact}</td><td className="td">{r.position}</td><td className="td">{r.email}</td><td className="td">{r.wa}</td><td className="td">{r.reps.join(', ')}</td><td className="td whitespace-nowrap">{r.table}</td>
               <td className="td">{r.state === 'valid' ? <><Badge tone="green">Siap (baru)</Badge>{r.reason && <div className="text-xs text-amber-600">{r.reason}</div>}</> : <Badge tone={r.state === 'error' ? 'red' : r.state === 'update' ? 'indigo' : 'amber'}>{r.reason}</Badge>}</td></tr>)}</tbody></table></div>
           {resv.length > 0 && <div className="mt-4"><h3 className="mb-2 text-sm font-semibold">Tempat cadangan ({resv.length} meja)</h3>
             <div className="max-h-60 overflow-auto rounded-lg border border-slate-200"><table className="min-w-full text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="th">Baris</th><th className="th">Meja</th><th className="th">Jumlah</th><th className="th">Status</th></tr></thead>
               <tbody className="divide-y divide-slate-100">{resv.map((r, i) => <tr key={i} className={r.state !== 'valid' ? 'bg-slate-50 text-slate-500' : ''}><td className="td">{r.line}</td><td className="td">{r.table || '-'}</td><td className="td">{r.count || '-'}</td><td className="td"><Badge tone={r.state === 'valid' ? 'amber' : r.state === 'skip' ? 'gray' : 'red'}>{r.reason}</Badge></td></tr>)}</tbody></table></div></div>}
-          <div className="mt-4 flex justify-end"><button className="btn btn-primary" disabled={!todo.length && !rvOk.length} onClick={() => void doImport()}>Proses {todo.length} tenant{rvOk.length ? ` + cadangan ${rvOk.length} meja` : ''}</button></div>
+          <div className="mt-4 flex justify-end"><button className="btn btn-primary" disabled={blocked || (!todo.length && !rvOk.length && !syncChanges)} onClick={() => void doImport()}>{diff?.remove.length ? `Hapus ${diff.remove.length} · ` : ''}Proses {todo.length} tenant{rvOk.length ? ` + cadangan ${rvOk.length} meja` : ''}</button></div>
         </Section>}
         {result && <Section title="3. Hasil import">
           <div className="mb-3 grid grid-cols-2 gap-3 text-center sm:grid-cols-3 lg:grid-cols-6"><div className="rounded-lg bg-slate-50 p-3"><div className="text-2xl font-semibold">{result.total}</div><div className="text-xs text-slate-500">Total baris</div></div>
@@ -104,6 +134,7 @@ export default function ImportTenants() {
             <div className="rounded-lg bg-sky-50 p-3"><div className="text-2xl font-semibold text-sky-700">{result.seated}</div><div className="text-xs text-sky-700">Orang ditempatkan</div></div>
             <div className="rounded-lg bg-amber-50 p-3"><div className="text-2xl font-semibold text-amber-700">{result.reserved}</div><div className="text-xs text-amber-700">Tempat cadangan</div></div>
             <div className="rounded-lg bg-rose-50 p-3"><div className="text-2xl font-semibold text-rose-700">{result.failed.length}</div><div className="text-xs text-rose-700">Gagal / dilewati</div></div></div>
+          {result.removed > 0 && <p className="mb-3 text-sm text-rose-700">{result.removed} tenant yang tidak ada di file telah dihapus.</p>}
           {result.failed.length > 0 && <ul className="max-h-60 divide-y divide-slate-100 overflow-auto rounded-lg border border-slate-200 text-sm">{result.failed.map((f, i) => <li key={i} className="px-3 py-1.5">{f.line ? `Baris ${f.line} · ` : ''}<b>{f.name || '(kosong)'}</b> — {f.reason}</li>)}</ul>}
           <div className="mt-4 flex gap-2"><Link to="/app/tenant" className="btn btn-primary">Lihat Data Tenant</Link><Link to="/app/seating" className="btn btn-secondary">Lihat Denah</Link></div>
         </Section>}

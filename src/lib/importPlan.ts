@@ -96,7 +96,7 @@ export function planTenants(tsh: SheetData, rsh: SheetData[], ctx: { existing: T
       const t = have.get(company.toLowerCase())
       seen.add(company.toLowerCase())
       if (t) {   // sudah ada di sistem: perbarui hanya bila file membawa kontak baru / berbeda (nilai kosong tidak menimpa) atau meja untuk tenant yang belum punya meja
-        const ch = [p.contact && p.contact !== (t.contact_name || '') && 'penerima', p.position && p.position !== (t.position || '') && 'jabatan', p.email && p.email !== (t.company_email || '') && 'email', p.wa && p.wa !== (t.whatsapp_number || '') && 'WhatsApp', p.address && p.address !== (t.company_address || '') && 'alamat'].filter(Boolean)
+        const ch = [p.contact && p.contact !== (t.contact_name || '') && 'penerima', p.position && p.position !== (t.position || '') && 'jabatan', p.email && p.email !== (t.company_email || '') && 'email', p.wa && p.wa !== (t.whatsapp_number || '') && 'WhatsApp', p.address && p.address !== (t.company_address || '') && 'alamat', p.notes && p.notes !== (t.notes || '') && 'catatan'].filter(Boolean)
         const wantSeat = sp.tables.length > 0 && !seated.has(t.id), need = Math.max(1, ctx.repCount?.get(t.id) ?? p.reps.length)
         const al = wantSeat ? allocateSlots(sp.tables, need, caps, taken, claimed) : null
         if (al?.error) { p.state = 'error'; p.reason = al.error }
