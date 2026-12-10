@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom'
 import { CalendarCheck, CheckCircle2, Clock, Copy, HelpCircle, ScanLine, Send, UserCheck, UserX, Users } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { fmtDateTime, num } from '../../lib/utils'
-import { CHECKIN_TYPES, GOLF_EVENT, LOG_LABEL, confirmLink, golfStats, useGolfGuests, useGolfLogs } from '../../lib/golf'
+import { CHECKIN_TYPES, GOLF_EVENT, LOG_LABEL, confirmLink, golfStats, jerseyRecap, useGolfGuests, useGolfLogs } from '../../lib/golf'
+import { JERSEY_SIZES } from '../../../shared/codes'
 import { Alert, Badge, EmptyState, PageHeader, Section, Skeleton, StatCard, useUI } from '../../components/ui'
 
 export default function GolfDashboard() {
@@ -27,6 +28,11 @@ export default function GolfDashboard() {
       <StatCard label="Tidak ikut" value={v(s?.tidak)} icon={<UserX size={20} />} tone="red" />
       <StatCard label="Tanggal acara" value={<span className="text-lg">12 Des 2026</span>} icon={<CalendarCheck size={20} />} tone="indigo" hint={GOLF_EVENT.venue} />
     </div>
+    {g.data && <div className="mt-4"><Section title="Rekap ukuran jersey" actions={<Link to="/app/golf/tamu" className="text-xs text-brand-700 underline">Lihat data tamu</Link>}>{(() => {
+      const j = jerseyRecap(g.data)
+      return <><div className="grid grid-cols-5 gap-2 sm:grid-cols-10">{JERSEY_SIZES.map(sz => <div key={sz} className="rounded-lg border border-slate-200 p-2 text-center"><div className="text-xs font-semibold text-slate-500">{sz}</div><div className="text-xl font-bold">{num(j.by[sz])}</div></div>)}</div>
+        <p className="mt-2 text-xs text-slate-500">Total {num(j.total)} jersey (tidak termasuk tamu yang menyatakan tidak ikut){j.belum ? ` · ${num(j.belum)} tamu belum mengisi ukuran` : ''}.</p></>
+    })()}</Section></div>}
     <div className="mt-4"><Section title="Check-in terbaru" actions={<Link to="/app/golf/riwayat" className="text-xs text-brand-700 underline">Lihat semua riwayat</Link>}>
       {lg.loading && !lg.data ? <Skeleton className="h-20" /> : !recent.length ? <EmptyState text="Belum ada aktivitas check-in." /> :
         <ul className="divide-y divide-slate-100">{recent.map(r => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">

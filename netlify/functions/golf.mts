@@ -1,6 +1,6 @@
 // Golf Networking (12 Des 2026): modul TERPISAH dari Tenant Award.
 // Koleksi sendiri: `golf_guests` (data tamu), `golf_logs` (riwayat check-in + distribusi). Keduanya hanya diakses lewat fungsi ini.
-// Aksi publik (tanpa login): GET ?id= (nama tamu untuk undangan), POST rsvp (formulir konfirmasi).
+// Aksi publik (tanpa login): GET ?id= (nama tamu untuk undangan), POST rsvp (formulir konfirmasi, termasuk ukuran jersey).
 // Aksi staf: list, history, checkin  | Aksi admin: add_one, import_rows, update, delete, uncheck, mark_sent, send_email, send_wa
 import { randomBytes } from 'node:crypto'
 import { json, configError, requireCaller, isResponse, nowIso, guard, fdb, audit, getSettings, slugify, HttpError } from '../lib/common.mts'
@@ -8,7 +8,7 @@ import { kirimPesan, FonnteError, fonnteConfigured } from '../lib/fonnte.mts'
 import { kirimEmail, MailError } from '../lib/mail.mts'
 import { isiEmailGolf, waPenuh, waArahEmail, GOLF } from '../lib/golfmsg.mts'
 import QRCode from 'qrcode'
-import { normalizePhone, isPhone, isEmail } from '../../shared/codes.ts'
+import { normalizePhone, isPhone, isEmail, normalizeJersey, JERSEY_SIZES } from '../../shared/codes.ts'
 
 const ID = /^[a-f0-9]{24}$/
 const MAX_GUESTS = 600
@@ -50,16 +50,21 @@ export default async (req: Request) => guard(async () => {
     if (!name || !['ikut', 'tidak'].includes(b.rsvp)) throw new HttpError('Isi nama dan pilihan kehadiran.')
     if (wa && !isPhone(wa)) throw new HttpError('Nomor WhatsApp tidak valid (contoh: 0812xxxxxxxx).')
     if (email && !isEmail(email)) throw new HttpError('Alamat email tidak valid.')
+    // Ukuran jersey wajib bagi yang ikut; nilainya harus salah satu ukuran baku.
+    const jersey = normalizeJersey(b.jersey)
+    if (txt(b.jersey, 10) && !jersey) throw new HttpError(`Ukuran jersey tidak valid. Pilih salah satu: ${JERSEY_SIZES.join(', ')}.`)
+    if (b.rsvp === 'ikut' && !jersey) throw new HttpError('Pilih ukuran jersey Anda.')
     const col = fdb().collection('golf_guests'), docs = (await col.get()).docs
     const old = docs.find(d => same(d.data().name, name))
     // Formulir hanya MENGISI data yang kosong / memperbarui konfirmasi; tidak menimpa data yang sudah dirapikan panitia.
     const fill = { ...(company ? { company } : {}), ...(position ? { position } : {}), ...(wa ? { wa } : {}), ...(email ? { email } : {}) }
-    const rsvp = { rsvp: b.rsvp, rsvp_at: nowIso() }
+    // Ukuran jersey adalah pilihan tamu sendiri saat konfirmasi, jadi (tidak seperti kontak di atas) pilihan terbaru menggantikan isian lama.
+    const rsvp = { rsvp: b.rsvp, rsvp_at: nowIso(), ...(b.rsvp === 'ikut' ? { jersey } : {}) }
     if (old) {
       const cur = old.data(), keep = Object.fromEntries(Object.entries(fill).filter(([k]) => !cur[k]))
       await col.doc(old.id).update({ ...rsvp, ...keep })
     } else if (docs.length >= MAX_GUESTS) throw new HttpError('Formulir sudah penuh. Hubungi panitia.')
-    else await col.doc(randomBytes(12).toString('hex')).set({ name, slug: makeSlug(name, new Set(docs.map(d => String(d.data().slug || '')))), company: '', position: '', wa: '', email: '', notes: '', ...fill, ...rsvp, source: 'form', created_at: nowIso(), checked_in_at: null })
+    else await col.doc(randomBytes(12).toString('hex')).set({ name, slug: makeSlug(name, new Set(docs.map(d => String(d.data().slug || '')))), company: '', position: '', wa: '', email: '', notes: '', jersey: '', ...fill, ...rsvp, source: 'form', created_at: nowIso(), checked_in_at: null })
     return json({ ok: true })
   }
 
@@ -106,7 +111,7 @@ export default async (req: Request) => guard(async () => {
         t.update(ref, { checked_in_at: at, checked_in_by: c.profile.full_name, checked_in_via: via })
         t.set(logs.doc(), { type: 'check_in', ...base })
       } else t.set(logs.doc(), { type: 'scan_ulang', ...base })
-      return json({ id, name: g.name, company: g.company || '', position: g.position || '', rsvp: g.rsvp || null, already: g.checked_in_at || null, already_by: g.checked_in_by || null })
+      return json({ id, name: g.name, company: g.company || '', position: g.position || '', jersey: g.jersey || '', rsvp: g.rsvp || null, already: g.checked_in_at || null, already_by: g.checked_in_by || null })
     })
   }
 
@@ -119,7 +124,9 @@ export default async (req: Request) => guard(async () => {
     if (wa && !isPhone(wa)) throw new HttpError('Nomor WhatsApp tidak valid (contoh: 0812xxxxxxxx).')
     if (email && !isEmail(email)) throw new HttpError('Alamat email tidak valid.')
     const rsvp = src.rsvp === 'ikut' || src.rsvp === 'tidak' ? (src.rsvp as 'ikut' | 'tidak') : null
-    return { name, company: txt(src.company, 60), position: txt(src.position, 60), wa, email, notes: txt(src.notes, 200), rsvp }
+    const jersey = normalizeJersey(src.jersey)
+    if (txt(src.jersey, 10) && !jersey) throw new HttpError(`Ukuran jersey tidak valid. Pilih salah satu: ${JERSEY_SIZES.join(', ')}.`)
+    return { name, company: txt(src.company, 60), position: txt(src.position, 60), wa, email, notes: txt(src.notes, 200), rsvp, jersey }
   }
   const dupe = async (name: string, exceptId?: string) => {
     if ((await col.get()).docs.some(d => d.id !== exceptId && same(d.data().name, name))) throw new HttpError('Nama itu sudah ada di daftar tamu.', 409)
@@ -146,7 +153,7 @@ export default async (req: Request) => guard(async () => {
       if (have.size >= MAX_GUESTS) { failed.push({ line, name, reason: 'Daftar tamu sudah penuh' }); continue }
       have.add(name.toLowerCase())
       const wa = waOf(r.wa), email = txt(r.email, 80)   // kontak yang formatnya salah dikosongkan, tamu tetap masuk
-      w.set(col.doc(randomBytes(12).toString('hex')), { name, slug: makeSlug(name, taken), company: txt(r.company, 60), position: txt(r.position, 60), wa: isPhone(wa) ? wa : '', email: isEmail(email) ? email : '', notes: txt(r.notes, 200), rsvp: null, source: 'import', created_at: nowIso(), checked_in_at: null })
+      w.set(col.doc(randomBytes(12).toString('hex')), { name, slug: makeSlug(name, taken), company: txt(r.company, 60), position: txt(r.position, 60), wa: isPhone(wa) ? wa : '', email: isEmail(email) ? email : '', notes: txt(r.notes, 200), jersey: normalizeJersey(r.jersey), rsvp: null, source: 'import', created_at: nowIso(), checked_in_at: null })
       added++
     }
     if (added) { await w.commit(); await audit(c, 'impor_tamu', 'golf', `${added} tamu golf ditambahkan (import Excel)`) }

@@ -15,6 +15,17 @@ export function normalizePhone(n = ''): string {
 }
 export const isPhone = (n: string) => /^628\d{8,11}$/.test(n)
 
+/** Ukuran jersey Golf Networking (formulir konfirmasi, data tamu, laporan). */
+export const JERSEY_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'] as const
+export type JerseySize = (typeof JERSEY_SIZES)[number]
+/** Merapikan isian bebas (mis. "xl", "2XL", "XXXL") menjadi salah satu ukuran baku; '' bila tidak dikenali. */
+export function normalizeJersey(v: unknown): JerseySize | '' {
+  const s = String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const alias: Record<string, JerseySize> = { XXL: '2XL', XXXL: '3XL', XXXXL: '4XL', XXXXXL: '5XL' }
+  const x = alias[s] || s
+  return (JERSEY_SIZES as readonly string[]).includes(x) ? (x as JerseySize) : ''
+}
+
 export type ScanInput = { kind: 'token'; token: string } | { kind: 'code'; code: string } | { kind: 'empty' } | { kind: 'incomplete' }
 
 /**

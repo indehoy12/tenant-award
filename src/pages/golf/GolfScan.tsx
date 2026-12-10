@@ -7,7 +7,7 @@ import { useKeepAwake } from '../../lib/hooks'
 import { Alert, PageHeader, Section, useUI } from '../../components/ui'
 
 type Mode = 'camera' | 'usb'
-interface Res { id: string; name: string; company: string; position: string; rsvp: string | null; already: string | null; already_by: string | null }
+interface Res { id: string; name: string; company: string; position: string; jersey?: string; rsvp: string | null; already: string | null; already_by: string | null }
 interface Hist { t: number; tone: 'success' | 'warning' | 'error'; text: string }
 
 /** Scan QR khusus Golf: hasil langsung tercatat di riwayat Golf (bukan di check-in tenant). */
@@ -27,7 +27,7 @@ export default function GolfScan() {
       const text = r.already ? `${r.name} SUDAH check-in (${fmtTime(r.already)}${r.already_by ? `, oleh ${r.already_by}` : ''})` : `${r.name} berhasil check-in`
       const tone = r.already ? 'warning' as const : 'success' as const
       setLast({ tone, res: r, text }); setHist(h => [{ t: Date.now(), tone, text }, ...h].slice(0, 10))
-      void ui.notify({ type: r.already ? 'warning' : 'success', title: r.already ? 'Sudah check-in' : 'Check-in berhasil', text: <>{r.name}{r.company ? <><br />{r.company}</> : null}</> })
+      void ui.notify({ type: r.already ? 'warning' : 'success', title: r.already ? 'Sudah check-in' : 'Check-in berhasil', text: <>{r.name}{r.company ? <><br />{r.company}</> : null}{r.jersey ? <><br />Jersey {r.jersey}</> : null}</> })
     } catch (e) {
       const text = (e as Error).message; setLast({ tone: 'error', text }); setHist(h => [{ t: Date.now(), tone: 'error' as const, text }, ...h].slice(0, 10))
       void ui.error(text, 'Scan gagal')
@@ -82,6 +82,7 @@ export default function GolfScan() {
         {last ? <Alert tone={last.tone === 'success' ? 'success' : last.tone === 'warning' ? 'warning' : 'error'}>
           <div className="text-base font-semibold">{last.res ? last.res.name : 'Scan gagal'}</div>
           {last.res && <div className="text-xs">{[last.res.position, last.res.company].filter(Boolean).join(' · ') || '—'}</div>}
+          {last.res && <div className="mt-1 text-sm font-semibold">Jersey: {last.res.jersey || <span className="font-normal">belum diisi</span>}</div>}
           <div className="mt-1">{last.text}</div></Alert> : <Alert tone="info">Belum ada scan. Hasil terakhir tampil di sini.</Alert>}
         <Section title="Scan terakhir">{!hist.length ? <p className="text-sm text-slate-500">Belum ada.</p> : <ul className="divide-y divide-slate-100 text-sm">{hist.map(h =>
           <li key={h.t} className="flex items-start justify-between gap-2 py-1.5"><span className={h.tone === 'success' ? 'text-emerald-700' : h.tone === 'warning' ? 'text-amber-700' : 'text-rose-700'}>{h.text}</span><span className="shrink-0 text-xs text-slate-400">{fmtTime(new Date(h.t).toISOString())}</span></li>)}</ul>}</Section>

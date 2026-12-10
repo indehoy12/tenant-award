@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { callFn } from './api'
 import type { Tone } from '../components/ui'
+import { JERSEY_SIZES } from '../../shared/codes'
 
 /** Modul Golf berdiri sendiri: data, check-in, riwayat, dan distribusinya terpisah dari Tenant Award. */
 export const GOLF_EVENT = { name: 'IBEX 2026 Executive Golf Networking', date: 'Sabtu, 12 Desember 2026', venue: 'Semarang Royal Golf', reg: '05.30 WIB' }
@@ -9,7 +10,7 @@ export type Rsvp = 'ikut' | 'tidak'
 export type DistStatus = 'belum' | 'diproses' | 'diterima' | 'manual' | 'gagal'
 export type SendStatus = 'belum' | 'diproses' | 'diterima' | 'gagal'
 export interface GolfGuest {
-  id: string; slug?: string; name: string; company?: string; position?: string; wa?: string; email?: string; notes?: string
+  id: string; slug?: string; name: string; company?: string; position?: string; wa?: string; email?: string; notes?: string; jersey?: string
   rsvp?: Rsvp | null; rsvp_at?: string; source?: 'form' | 'admin' | 'import'; created_at?: string
   checked_in_at: string | null; checked_in_by?: string | null; checked_in_via?: string | null
   dist_status?: DistStatus; dist_channel?: string; dist_at?: string; dist_by?: string; dist_error?: string | null
@@ -19,8 +20,8 @@ export interface GolfLog {
   id: string; type: string; guest_id: string | null; guest_name: string; company?: string; via?: string; channel?: string; status?: string
   reason?: string; note?: string; error?: string; to?: string; by: string; at: string
 }
-export type GuestInput = Pick<GolfGuest, 'name' | 'company' | 'position' | 'wa' | 'email' | 'notes' | 'rsvp'>
-export const EMPTY_GUEST: GuestInput = { name: '', company: '', position: '', wa: '', email: '', notes: '', rsvp: null }
+export type GuestInput = Pick<GolfGuest, 'name' | 'company' | 'position' | 'wa' | 'email' | 'notes' | 'rsvp' | 'jersey'>
+export const EMPTY_GUEST: GuestInput = { name: '', company: '', position: '', wa: '', email: '', notes: '', rsvp: null, jersey: '' }
 
 /** Kunci tautan: nama tamu (slug), mis. /golf/budi-santoso. Tamu yang belum punya slug memakai id lama. */
 export const guestKey = (g: { id: string; slug?: string }) => g.slug || g.id
@@ -72,6 +73,13 @@ function usePolled<T>(action: string, pick: (r: any) => T, params: Record<string
 }
 export const useGolfGuests = () => usePolled<GolfGuest[]>('list', r => r.guests)
 export const useGolfLogs = (limit = 300, every = 15000) => usePolled<GolfLog[]>('history', r => r.logs, { limit }, every)
+
+/** Rekap ukuran jersey (untuk pemesanan): hanya tamu yang tidak menyatakan "tidak ikut". `belum` = ikut/belum konfirmasi tetapi ukuran belum diisi. */
+export const jerseyRecap = (list: GolfGuest[]) => {
+  const act = list.filter(g => g.rsvp !== 'tidak'), by = Object.fromEntries(JERSEY_SIZES.map(s => [s, 0])) as Record<string, number>
+  act.forEach(g => { if (g.jersey && g.jersey in by) by[g.jersey]++ })
+  return { by, total: JERSEY_SIZES.reduce((n, s) => n + by[s], 0), belum: act.filter(g => !g.jersey).length }
+}
 
 export const golfStats = (list: GolfGuest[]) => {
   const ikut = list.filter(g => g.rsvp === 'ikut').length, tidak = list.filter(g => g.rsvp === 'tidak').length

@@ -1,15 +1,21 @@
-// Reset / pembersihan data uji coba secara massal (HANYA Superadmin). Aksi: counts | reset_checkin | reset_all
+// Reset / pembersihan data uji coba secara massal (HANYA Superadmin). Aksi: counts | reset_checkin | reset_all | reset_golf_checkin | reset_golf_all
 //  - reset_checkin : mengosongkan semua check-in (kehadiran + riwayat check-in) dan mengembalikan status perwakilan ke "terdaftar".
 //                    Tenant, perwakilan, undangan, dan QR TETAP ADA (QR yang sudah discan bisa discan lagi). Log aktivitas (audit) tidak pernah dihapus.
 //  - reset_all     : tenant yang undangannya SUDAH TERKIRIM (email/WhatsApp) dipertahankan beserta undangan, QR, perwakilan, dan riwayatnya
 //                    (hanya mejanya yang dikosongkan, kecuali sudah check-in). Selain itu menghapus SEMUA tenant, perwakilan, undangan/QR, kehadiran, KURSI (alokasi + cadangan), dan log terkait. Akun pengguna, pengaturan acara, pengaturan sistem,
 //                    dan MEJA (konfigurasi denah) tetap. Kursi wajib ikut dihapus, kalau tidak denah menampilkan meja "terisi" padahal tenant-nya sudah kosong.
-// Kedua aksi menuntut kata konfirmasi yang diketik pengguna (diperiksa lagi di server) dan dicatat di log aktivitas.
+//  - reset_golf_checkin : modul Golf. Mengosongkan check-in semua tamu Golf (waktu/petugas/cara) dan menghapus riwayat check-in Golf (check-in, scan ulang, QR tidak valid, batal hadir).
+//                         Data tamu (termasuk konfirmasi & ukuran jersey), link/QR undangan, dan riwayat distribusi TETAP ADA, jadi QR yang sudah discan bisa discan lagi.
+//  - reset_golf_all     : modul Golf. Menghapus SEMUA tamu Golf (`golf_guests`) dan seluruh riwayat Golf (`golf_logs`). Link/QR undangan yang sudah dibagikan tidak berlaku lagi.
+//                         Data Tenant Award, akun pengguna, dan log aktivitas (audit) tidak tersentuh.
+// Semua aksi menuntut kata konfirmasi yang diketik pengguna (diperiksa lagi di server) dan dicatat di log aktivitas.
 import { sentIds } from '../../shared/syncplan.ts'
 import { json, configError, requireCaller, isResponse, audit, guard, nowIso } from '../lib/common.mts'
 
-const COUNT_COLS = ['tenants', 'representatives', 'invitations', 'attendance', 'checkin_logs', 'rep_logs', 'distribution_logs', 'import_logs', 'seating_assignments'] as const
-const CONFIRM = { reset_checkin: 'RESET', reset_all: 'HAPUS SEMUA' } as const
+const COUNT_COLS = ['tenants', 'representatives', 'invitations', 'attendance', 'checkin_logs', 'rep_logs', 'distribution_logs', 'import_logs', 'seating_assignments', 'golf_guests', 'golf_logs'] as const
+const CONFIRM = { reset_checkin: 'RESET', reset_all: 'HAPUS SEMUA', reset_golf_checkin: 'RESET GOLF', reset_golf_all: 'HAPUS GOLF' } as const
+/** Jenis riwayat Golf yang termasuk "check-in" (sama dengan CHECKIN_TYPES di src/lib/golf.ts). Riwayat distribusi/ubah data tidak ikut dihapus pada reset check-in. */
+const GOLF_CHECKIN_LOGS = ['check_in', 'scan_ulang', 'scan_tidak_valid', 'batal_hadir']
 
 /** Menghapus semua data tenant KECUALI yang undangannya sudah terkirim. Penempatan meja dikosongkan agar bisa diisi lewat import ulang. */
 export async function wipeExceptSent(db: FirebaseFirestore.Firestore) {
@@ -38,13 +44,36 @@ export default (req: Request) => guard(async () => {
   if (b.action === 'counts') {
     const out: Record<string, number> = {}
     await Promise.all(COUNT_COLS.map(async n => { out[n] = (await db.collection(n).count().get()).data().count }))
+    // tamu Golf yang sudah check-in (dihitung di server; field kosong/tidak ada = belum hadir)
+    out.golf_checked_in = (await db.collection('golf_guests').select('checked_in_at').get()).docs.filter(d => d.data().checked_in_at).length
+    out.golf_checkin_logs = (await db.collection('golf_logs').where('type', 'in', GOLF_CHECKIN_LOGS).count().get()).data().count
     return json(out)
   }
 
-  if (b.action !== 'reset_checkin' && b.action !== 'reset_all') return json({ error: 'Aksi tidak dikenal.' }, 400)
-  if (String(b.confirm || '').trim().toUpperCase() !== CONFIRM[b.action]) return json({ error: `Kata konfirmasi salah. Ketik ${CONFIRM[b.action]} untuk melanjutkan.` }, 400)
+  const act = String(b.action) as keyof typeof CONFIRM
+  if (!Object.prototype.hasOwnProperty.call(CONFIRM, act)) return json({ error: 'Aksi tidak dikenal.' }, 400)
+  if (String(b.confirm || '').trim().toUpperCase() !== CONFIRM[act]) return json({ error: `Kata konfirmasi salah. Ketik ${CONFIRM[act]} untuk melanjutkan.` }, 400)
 
   const wipe = async (name: string) => { await db.recursiveDelete(db.collection(name)) }
+
+  if (b.action === 'reset_golf_all') {
+    const [gC, lC] = await Promise.all([db.collection('golf_guests').count().get(), db.collection('golf_logs').count().get()])
+    await wipe('golf_guests'); await wipe('golf_logs')
+    await audit(c, 'reset_golf_semua', 'pengaturan_sistem', 'Semua data Golf (tamu + riwayat) dihapus', { old: { tamu_golf: gC.data().count, riwayat_golf: lC.data().count } })
+    return json({ ok: true, deleted: { golf_guests: gC.data().count, golf_logs: lC.data().count } })
+  }
+
+  if (b.action === 'reset_golf_checkin') {
+    const w = db.bulkWriter(); let reset = 0, logsDeleted = 0
+    for (const d of (await db.collection('golf_guests').get()).docs) {
+      if (!d.data().checked_in_at) continue
+      void w.update(d.ref, { checked_in_at: null, checked_in_by: null, checked_in_via: null }); reset++
+    }
+    for (const d of (await db.collection('golf_logs').where('type', 'in', GOLF_CHECKIN_LOGS).get()).docs) { void w.delete(d.ref); logsDeleted++ }
+    await w.close()
+    await audit(c, 'reset_golf_checkin', 'pengaturan_sistem', 'Semua check-in Golf direset (uji coba)', { old: { tamu_hadir: reset, riwayat_checkin: logsDeleted } })
+    return json({ ok: true, deleted: { golf_checked_in: reset, golf_checkin_logs: logsDeleted } })
+  }
 
   if (b.action === 'reset_all') {
     const before: Record<string, number> = {}

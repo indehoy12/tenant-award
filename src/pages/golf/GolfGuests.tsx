@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { FileSpreadsheet, Pencil, Plus, Trash2 } from 'lucide-react'
 import { callFn } from '../../lib/api'
+import { JERSEY_SIZES } from '../../../shared/codes'
 import { useAuth } from '../../lib/auth'
 import { EMPTY_GUEST, RSVP_LABEL, useGolfGuests, type GolfGuest, type GuestInput } from '../../lib/golf'
 import { DataTable, type Column } from '../../components/DataTable'
 import { Badge, Field, Modal, PageHeader, useUI } from '../../components/ui'
 import { GolfImportModal } from './GolfImport'
 
-const toInput = (g: GolfGuest): GuestInput => ({ name: g.name, company: g.company || '', position: g.position || '', wa: g.wa || '', email: g.email || '', notes: g.notes || '', rsvp: g.rsvp || null })
+const toInput = (g: GolfGuest): GuestInput => ({ name: g.name, company: g.company || '', position: g.position || '', wa: g.wa || '', email: g.email || '', notes: g.notes || '', rsvp: g.rsvp || null, jersey: g.jersey || '' })
 
 function GuestForm({ guest, onClose, onSaved }: { guest: GolfGuest | null; onClose: () => void; onSaved: () => void }) {
   const ui = useUI(), [f, setF] = useState<GuestInput>(guest ? toInput(guest) : EMPTY_GUEST)
@@ -26,6 +27,8 @@ function GuestForm({ guest, onClose, onSaved }: { guest: GolfGuest | null; onClo
       <Field label="Email" htmlFor="ge"><input id="ge" className="input" type="email" maxLength={80} value={f.email} onChange={set('email')} /></Field>
       <Field label="Konfirmasi kehadiran" htmlFor="gr"><select id="gr" className="input" value={f.rsvp || ''} onChange={e => setF({ ...f, rsvp: (e.target.value || null) as GuestInput['rsvp'] })}>
         <option value="">Belum konfirmasi</option><option value="ikut">Ikut</option><option value="tidak">Tidak ikut</option></select></Field>
+      <Field label="Ukuran jersey" htmlFor="gj"><select id="gj" className="input" value={f.jersey || ''} onChange={set('jersey')}>
+        <option value="">Belum diisi</option>{JERSEY_SIZES.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
       <Field label="Catatan" htmlFor="gt"><input id="gt" className="input" maxLength={200} value={f.notes} onChange={set('notes')} /></Field>
     </div>
   </Modal>
@@ -43,6 +46,7 @@ export default function GolfGuests() {
     { key: 'c', header: 'Perusahaan', sort: r => r.company, render: r => r.company || <span className="text-slate-400">-</span> },
     { key: 'p', header: 'Jabatan', sort: r => r.position, render: r => r.position || <span className="text-slate-400">-</span> },
     { key: 'w', header: 'WhatsApp', render: r => r.wa ? <span className="font-mono text-xs">{r.wa}</span> : <span className="text-slate-400">-</span> },
+    { key: 'j', header: 'Jersey', sort: r => r.jersey ? JERSEY_SIZES.indexOf(r.jersey as typeof JERSEY_SIZES[number]) : 99, render: r => r.jersey ? <Badge tone="indigo">{r.jersey}</Badge> : r.rsvp === 'ikut' ? <span className="text-xs text-amber-600">Belum diisi</span> : <span className="text-slate-400">-</span> },
     { key: 'r', header: 'Konfirmasi', sort: r => r.rsvp || 'z', render: r => r.rsvp === 'ikut' ? <Badge tone="green">Ikut</Badge> : r.rsvp === 'tidak' ? <Badge tone="red">Tidak ikut</Badge> : <Badge tone="amber">Belum konfirmasi</Badge> },
   ]
   return <>
@@ -50,7 +54,7 @@ export default function GolfGuests() {
       <button className="btn btn-secondary" onClick={() => setBulk(true)}><FileSpreadsheet size={16} /> Import Excel</button>
       <button className="btn btn-primary" onClick={() => setForm('new')}><Plus size={16} /> Tambah tamu</button></> : undefined} />
     <DataTable rows={q.data || []} columns={cols} rowKey={r => r.id} loading={q.loading} error={q.error} onRetry={q.reload} initialSort={{ key: 'n', dir: 'asc' }}
-      searchText={r => `${r.name} ${r.company || ''} ${r.position || ''} ${r.wa || ''} ${r.email || ''}`} searchPlaceholder="Cari nama, perusahaan, jabatan…" filterFn={f ? (r => (f === 'belum' ? !r.rsvp : r.rsvp === f)) : undefined}
+      searchText={r => `${r.name} ${r.company || ''} ${r.position || ''} ${r.wa || ''} ${r.email || ''} ${r.jersey || ''}`} searchPlaceholder="Cari nama, perusahaan, jabatan…" filterFn={f ? (r => (f === 'belum' ? !r.rsvp : r.rsvp === f)) : undefined}
       filters={<select className="input !w-auto" aria-label="Filter konfirmasi" value={f} onChange={e => setF(e.target.value)}><option value="">Semua konfirmasi</option><option value="ikut">{RSVP_LABEL.ikut}</option><option value="tidak">{RSVP_LABEL.tidak}</option><option value="belum">Belum konfirmasi</option></select>}
       empty="Belum ada tamu. Tambahkan tamu, import dari Excel, atau bagikan link konfirmasi." actions={admin ? r => <>
         <button className="btn btn-secondary btn-sm" onClick={() => setForm(r)}><Pencil size={14} /> Ubah</button>

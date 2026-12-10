@@ -32,16 +32,16 @@ export function buildGolfReport(id: GolfReportId, guests: GolfGuest[]): SheetRep
     const list = guests.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? String(a.checked_in_at).localeCompare(String(b.checked_in_at)) : byName(a, b)))
     return { title: meta.title, sheet: meta.sheet, landscape: true, kind: 'table', totals: undefined,
       columns: [
-        { header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Tamu', key: 'name', width: 30 }, { header: 'Perusahaan / Instansi', key: 'company', width: 28 }, { header: 'Jabatan', key: 'position', width: 24 },
+        { header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Tamu', key: 'name', width: 30 }, { header: 'Perusahaan / Instansi', key: 'company', width: 28 }, { header: 'Jabatan', key: 'position', width: 24 }, { header: 'Ukuran Jersey', key: 'jersey', width: 14, align: 'center' },
         { header: 'Status Kehadiran', key: 'status', width: 18, align: 'center' }, { header: 'Waktu Check-in (WIB)', key: 'at', width: 22, type: 'datetime' }, { header: 'Cara Check-in', key: 'via', width: 18, align: 'center' }, { header: 'Petugas', key: 'by', width: 22 },
       ],
-      rows: list.map((g, i): Record<string, Cell> => ({ no: i + 1, name: g.name, company: g.company || '', position: g.position || '', status: g.checked_in_at ? 'Hadir' : g.rsvp === 'tidak' ? 'Tidak ikut' : 'Belum hadir',
+      rows: list.map((g, i): Record<string, Cell> => ({ no: i + 1, name: g.name, company: g.company || '', position: g.position || '', jersey: g.jersey || '', status: g.checked_in_at ? 'Hadir' : g.rsvp === 'tidak' ? 'Tidak ikut' : 'Belum hadir',
         at: g.checked_in_at ? new Date(g.checked_in_at) : null, via: g.checked_in_via ? VIA_LABEL[g.checked_in_via] || g.checked_in_via : '', by: g.checked_in_by || '' })) }
   }
   return { title: meta.title, sheet: meta.sheet, landscape: true, kind: 'table',
     columns: [
-      { header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Tamu', key: 'name', width: 30 }, { header: 'Perusahaan / Instansi', key: 'company', width: 28 }, { header: 'Jabatan', key: 'position', width: 24 },
+      { header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Tamu', key: 'name', width: 30 }, { header: 'Perusahaan / Instansi', key: 'company', width: 28 }, { header: 'Jabatan', key: 'position', width: 24 }, { header: 'Ukuran Jersey', key: 'jersey', width: 14, align: 'center' },
       { header: 'WhatsApp', key: 'wa', width: 18 }, { header: 'Email', key: 'email', width: 30 }, { header: 'Konfirmasi', key: 'rsvp', width: 18, align: 'center' }, { header: 'Status Undangan', key: 'inv', width: 42 }, { header: 'Catatan', key: 'notes', width: 30 },
     ],
-    rows: guests.slice().sort(byName).map((g, i): Record<string, Cell> => ({ no: i + 1, name: g.name, company: g.company || '', position: g.position || '', wa: g.wa || '', email: g.email || '', rsvp: g.rsvp ? RSVP_LABEL[g.rsvp] : 'Belum konfirmasi', inv: sendText(g), notes: g.notes || '' })) }
+    rows: guests.slice().sort(byName).map((g, i): Record<string, Cell> => ({ no: i + 1, name: g.name, company: g.company || '', position: g.position || '', jersey: g.jersey || '', wa: g.wa || '', email: g.email || '', rsvp: g.rsvp ? RSVP_LABEL[g.rsvp] : 'Belum konfirmasi', inv: sendText(g), notes: g.notes || '' })) }
 }

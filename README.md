@@ -115,6 +115,16 @@ Berdiri sendiri, tidak memakai data tenant. Koleksi Firestore sendiri: `golf_gue
 
 Kolom data tamu = kolom formulir konfirmasi publik (`/golf/konfirmasi`): nama, perusahaan, jabatan, WhatsApp, email, konfirmasi (ikut/tidak), catatan. Petugas registrasi tidak menerima WhatsApp/email/status distribusi tamu. Distribusi WhatsApp memakai Fonnte yang sama dengan Tenant Award (`FONNTE_TOKEN`).
 
+### Ukuran jersey (Golf)
+- Formulir konfirmasi publik (`/golf/konfirmasi`): jika memilih **I will join**, tamu wajib memilih ukuran jersey (XXS, XS, S, M, L, XL, 2XL, 3XL, 4XL, 5XL; sesuai size chart jersey, "XXL" otomatis dibaca 2XL saat import). Setelah terkirim, layar sukses menampilkan ringkasan data yang dikonfirmasi, termasuk ukuran jersey.
+- Disimpan di field `jersey` pada `golf_guests`. Tampil di Data Tamu (kolom + form ubah/tambah), Data Kehadiran, hasil Scan QR, Dashboard (rekap per ukuran), Import Excel (kolom opsional "Ukuran Jersey"), dan Laporan Golf (kedua sheet).
+- Ukuran yang dikirim formulir menggantikan isian lama (itu pilihan tamu sendiri); kontak lain tetap hanya mengisi yang kosong.
+
+### Reset data Golf (Superadmin)
+Pengaturan → Sistem → *Reset data uji coba* (fungsi `reset`, kata konfirmasi diperiksa ulang di server, tercatat di log aktivitas):
+- **Reset check-in Golf** (`RESET GOLF`): mengosongkan check-in semua tamu dan menghapus riwayat check-in Golf. Data tamu, jersey, link/QR, dan riwayat distribusi tetap.
+- **Hapus semua data Golf** (`HAPUS GOLF`): menghapus seluruh `golf_guests` dan `golf_logs`. Link/QR undangan yang sudah dibagikan tidak berlaku lagi. Data Tenant Award tidak tersentuh.
+
 ### Akses per acara & tautan nama (Golf)
 - Setiap akun Admin/Petugas punya **Akses acara**: Tenant Award, Golf, atau keduanya (Superadmin selalu keduanya; akun lama tanpa field dianggap keduanya). Diatur di Manajemen Pengguna. Dipaksa di backend (`requireCaller(..., scope)`), `firestore.rules`, menu, dan rute. **Deploy ulang aturan:** `firebase deploy --only firestore:rules`.
 - Tautan undangan Golf berbentuk `/golf/<nama-tamu>` (mis. `/golf/budi-santoso`; nama kembar diberi `-2`, dst). Tautan lama berbentuk kode acak tetap berlaku. Slug tamu lama dibuat otomatis saat Admin membuka halaman Golf.

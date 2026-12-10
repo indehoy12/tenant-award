@@ -20,6 +20,7 @@ export default function GolfAttendance() {
   }
   const cols: Column<GolfGuest>[] = [
     { key: 'n', header: 'Tamu', sort: r => r.name, render: r => <><div className="font-medium">{r.name}</div><div className="text-xs text-slate-500">{[r.position, r.company].filter(Boolean).join(' · ') || '-'}</div></> },
+    { key: 'j', header: 'Jersey', sort: r => r.jersey || 'z', render: r => r.jersey ? <Badge tone="indigo">{r.jersey}</Badge> : <span className="text-slate-400">-</span> },
     { key: 'r', header: 'Konfirmasi', sort: r => r.rsvp || 'z', render: r => r.rsvp === 'ikut' ? <Badge tone="green">Ikut</Badge> : r.rsvp === 'tidak' ? <Badge tone="red">Tidak ikut</Badge> : <Badge tone="gray">Belum konfirmasi</Badge> },
     { key: 's', header: 'Status', sort: r => r.checked_in_at ? 1 : 0, render: r => r.checked_in_at ? <Badge tone="green">Hadir</Badge> : <Badge tone="amber">Belum hadir</Badge> },
     { key: 't', header: 'Waktu check-in', sort: r => r.checked_in_at, render: r => r.checked_in_at ? <div className="text-xs"><div>{fmtDateTime(r.checked_in_at, true)}</div><div className="text-slate-500">{r.checked_in_by || ''}{r.checked_in_via ? ` · ${VIA_LABEL[r.checked_in_via] || r.checked_in_via}` : ''}</div></div> : <span className="text-slate-400">-</span> },
