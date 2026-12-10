@@ -2,12 +2,14 @@ import { Link } from 'react-router-dom'
 import { CalendarCheck, CheckCircle2, Clock, Copy, HelpCircle, ScanLine, Send, UserCheck, UserX, Users } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { fmtDateTime, num } from '../../lib/utils'
-import { GOLF_EVENT, LOG_LABEL, confirmLink, golfStats, useGolfGuests, useGolfLogs } from '../../lib/golf'
+import { CHECKIN_TYPES, GOLF_EVENT, LOG_LABEL, confirmLink, golfStats, useGolfGuests, useGolfLogs } from '../../lib/golf'
 import { Alert, Badge, EmptyState, PageHeader, Section, Skeleton, StatCard, useUI } from '../../components/ui'
 
 export default function GolfDashboard() {
-  const ui = useUI(), admin = useAuth().role !== 'petugas', g = useGolfGuests(), lg = useGolfLogs(10, 10000)
+  const ui = useUI(), admin = useAuth().role !== 'petugas', g = useGolfGuests(), lg = useGolfLogs(80, 10000)
   const s = g.data ? golfStats(g.data) : null, v = (x?: number) => s ? num(x) : <Skeleton className="mt-1 h-7 w-14" />
+  // Seperti Tenant Award: hanya aktivitas check-in (bukan distribusi / perubahan data tamu). Diambil lebih banyak lalu disaring, karena log berisi semua jenis aktivitas.
+  const recent = (lg.data || []).filter(r => CHECKIN_TYPES.includes(r.type) && r.type !== 'scan_tidak_valid').slice(0, 10)
   const pct = s && s.aktif ? Math.round((s.hadir / s.aktif) * 100) : 0
   const copy = async () => { try { await navigator.clipboard.writeText(confirmLink()); void ui.success('Link konfirmasi disalin', confirmLink()) } catch { void ui.error('Tidak bisa menyalin otomatis.') } }
   return <>
@@ -26,8 +28,8 @@ export default function GolfDashboard() {
       <StatCard label="Tanggal acara" value={<span className="text-lg">12 Des 2026</span>} icon={<CalendarCheck size={20} />} tone="indigo" hint={GOLF_EVENT.venue} />
     </div>
     <div className="mt-4"><Section title="Check-in terbaru" actions={<Link to="/app/golf/riwayat" className="text-xs text-brand-700 underline">Lihat semua riwayat</Link>}>
-      {lg.loading && !lg.data ? <Skeleton className="h-20" /> : !lg.data?.length ? <EmptyState text="Belum ada aktivitas Golf." /> :
-        <ul className="divide-y divide-slate-100">{lg.data.map(r => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+      {lg.loading && !lg.data ? <Skeleton className="h-20" /> : !recent.length ? <EmptyState text="Belum ada aktivitas check-in." /> :
+        <ul className="divide-y divide-slate-100">{recent.map(r => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
           <span className="flex items-center gap-2"><Badge tone={LOG_LABEL[r.type]?.[0] || 'gray'}>{LOG_LABEL[r.type]?.[1] || r.type}</Badge><b className="font-medium">{r.guest_name}</b><span className="text-slate-500">· {r.by}</span></span>
           <span className="text-xs text-slate-400">{fmtDateTime(r.at)}</span></li>)}</ul>}
     </Section></div>

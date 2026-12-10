@@ -1,6 +1,0 @@
-Hapus file lama dari project:
-- src/pages/Golf.tsx
-- src/pages/GolfReport.tsx
-
-Setelah menimpa file: npm run build, deploy ke Netlify, lalu deploy aturan Firestore:
-  firebase deploy --only firestore:rules

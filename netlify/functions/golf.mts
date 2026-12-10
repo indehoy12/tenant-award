@@ -1,10 +1,13 @@
 // Golf Networking (12 Des 2026): modul TERPISAH dari Tenant Award.
 // Koleksi sendiri: `golf_guests` (data tamu), `golf_logs` (riwayat check-in + distribusi). Keduanya hanya diakses lewat fungsi ini.
 // Aksi publik (tanpa login): GET ?id= (nama tamu untuk undangan), POST rsvp (formulir konfirmasi).
-// Aksi staf: list, history, checkin  | Aksi admin: add_one, add, update, delete, uncheck, mark_sent, send_wa
+// Aksi staf: list, history, checkin  | Aksi admin: add_one, import_rows, update, delete, uncheck, mark_sent, send_email, send_wa
 import { randomBytes } from 'node:crypto'
 import { json, configError, requireCaller, isResponse, nowIso, guard, fdb, audit, getSettings, slugify, HttpError } from '../lib/common.mts'
 import { kirimPesan, FonnteError, fonnteConfigured } from '../lib/fonnte.mts'
+import { kirimEmail, MailError } from '../lib/mail.mts'
+import { isiEmailGolf, waPenuh, waArahEmail, GOLF } from '../lib/golfmsg.mts'
+import QRCode from 'qrcode'
 import { normalizePhone, isPhone, isEmail } from '../../shared/codes.ts'
 
 const ID = /^[a-f0-9]{24}$/
@@ -68,7 +71,7 @@ export default async (req: Request) => guard(async () => {
   const needId = (id: unknown) => { if (!ID.test(String(id))) throw new HttpError('Tamu tidak valid.'); return String(id) }
 
   // Petugas registrasi tidak perlu kontak pribadi tamu (WhatsApp/email/catatan/distribusi), sama seperti aturan di Tenant Award.
-  const PRIVATE = ['wa', 'email', 'notes', 'dist_status', 'dist_channel', 'dist_at', 'dist_by', 'dist_error']
+  const PRIVATE = ['wa', 'email', 'notes', 'dist_status', 'dist_channel', 'dist_at', 'dist_by', 'dist_error', 'email_status', 'email_error', 'wa_status', 'wa_error']
   const view = (d: FirebaseFirestore.QueryDocumentSnapshot) => { const o: Record<string, unknown> = { id: d.id, ...d.data() }; if (!admin) PRIVATE.forEach(k => delete o[k]); return o }
   if (b.action === 'list') {
     const docs = (await col.orderBy('name').get()).docs, missing = docs.filter(d => !d.data().slug)
@@ -131,22 +134,23 @@ export default async (req: Request) => guard(async () => {
     return json({ ok: true, id })
   }
 
-  if (b.action === 'add') {   // tempel dari Excel: satu tamu per baris; kolom dipisah TAB / titik-koma / koma = Nama, Perusahaan, Jabatan, WhatsApp
-    const rows = (Array.isArray(b.names) ? b.names : []).map((r: unknown) => String(r)).filter((r: string) => r.trim()).slice(0, 400)
+  if (b.action === 'import_rows') {   // import dari Excel: baris sudah dibaca & dipratinjau di browser; dikirim bertahap (maks 200 baris per permintaan)
+    const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 200) as Record<string, unknown>[]
     const all = (await col.get()).docs, have = new Set(all.map(d => String(d.data().name).toLowerCase())), taken = new Set(all.map(d => String(d.data().slug || '')))
     if (have.size + rows.length > MAX_GUESTS + 200) throw new HttpError('Daftar tamu terlalu banyak.')
-    const w = c.db.batch(); let added = 0, skipped = 0, invalid = 0
-    for (const line of rows) {
-      const p = line.split(/\t|;|,(?=\s*\S)/).map((x: string) => x.trim())
-      const name = txt(p[0], 60); if (!name) { invalid++; continue }
-      if (have.has(name.toLowerCase())) { skipped++; continue }
-      have.add(name.toLowerCase()); const wa = waOf(p[3])
-      w.set(col.doc(randomBytes(12).toString('hex')), { name, slug: makeSlug(name, taken), company: txt(p[1], 60), position: txt(p[2], 60), wa: isPhone(wa) ? wa : '', email: '', notes: '', rsvp: null, source: 'import', created_at: nowIso(), checked_in_at: null })
+    const w = c.db.batch(); let added = 0; const failed: { line: number; name: string; reason: string }[] = []
+    for (const r of rows) {
+      const line = Number(r.line) || 0, name = txt(r.name, 60)
+      if (!name) { failed.push({ line, name: '', reason: 'Nama kosong' }); continue }
+      if (have.has(name.toLowerCase())) { failed.push({ line, name, reason: 'Nama sudah ada di daftar tamu' }); continue }
+      if (have.size >= MAX_GUESTS) { failed.push({ line, name, reason: 'Daftar tamu sudah penuh' }); continue }
+      have.add(name.toLowerCase())
+      const wa = waOf(r.wa), email = txt(r.email, 80)   // kontak yang formatnya salah dikosongkan, tamu tetap masuk
+      w.set(col.doc(randomBytes(12).toString('hex')), { name, slug: makeSlug(name, taken), company: txt(r.company, 60), position: txt(r.position, 60), wa: isPhone(wa) ? wa : '', email: isEmail(email) ? email : '', notes: txt(r.notes, 200), rsvp: null, source: 'import', created_at: nowIso(), checked_in_at: null })
       added++
     }
-    await w.commit()
-    if (added) await audit(c, 'impor_tamu', 'golf', `${added} tamu golf ditambahkan (tempel massal)`)
-    return json({ added, skipped, invalid })
+    if (added) { await w.commit(); await audit(c, 'impor_tamu', 'golf', `${added} tamu golf ditambahkan (import Excel)`) }
+    return json({ added, failed })
   }
 
   if (b.action === 'update') {
@@ -154,7 +158,7 @@ export default async (req: Request) => guard(async () => {
     if (!cur) throw new HttpError('Tamu sudah dihapus. Muat ulang halaman.', 404)
     const f = fields(b); await dupe(f.name, id)
     // Tautan mengikuti nama; bila undangan sudah dibagikan, tautan lama dipertahankan agar tidak mati.
-    const sent = ['diterima', 'manual', 'diproses'].includes(String(cur.dist_status || '')), renamed = f.name !== cur.name
+    const sent = [cur.dist_status, cur.email_status, cur.wa_status].some(v => ['diterima', 'manual', 'diproses'].includes(String(v || ''))), renamed = f.name !== cur.name
     const slug = !cur.slug || (renamed && !sent) ? makeSlug(f.name, new Set((await col.get()).docs.filter(d => d.id !== id).map(d => String(d.data().slug || '')))) : cur.slug
     await ref.update({ ...f, slug, ...(f.rsvp && f.rsvp !== cur.rsvp ? { rsvp_at: nowIso() } : {}) })
     await log('tamu_diubah', { id, name: f.name })
@@ -187,23 +191,50 @@ export default async (req: Request) => guard(async () => {
     return json({ ok: true })
   }
 
-  if (b.action === 'send_wa') {   // kirim lewat Fonnte (sama seperti Tenant Award), isi pesan khusus golf
+  // Distribusi mengikuti Tenant Award: email dulu (undangan lengkap + QR), WhatsApp menyusul. Bila tamu punya email valid, WhatsApp hanya mengarahkan ke email + tautan;
+  // tanpa email valid, WhatsApp membawa undangan penuh. Status email dan WhatsApp dicatat terpisah (email_status / wa_status).
+  const sender = (set: Record<string, unknown>) => String(set.mail_from_name || process.env.MAIL_FROM_NAME || GOLF.name)
+
+  if (b.action === 'send_email') {
+    const id = needId(b.id), ref = col.doc(id), g = (await ref.get()).data()
+    if (!g) throw new HttpError('Tamu tidak ditemukan.', 404)
+    const to = String(g.email || '').trim()
+    if (!isEmail(to)) throw new HttpError('Email tamu kosong atau tidak valid. Perbaiki di Data Tamu.')
+    const set = await getSettings(c.db), link = guestLink(req, String(g.slug || id))
+    const { subject, text, html } = isiEmailGolf({ name: g.name, company: g.company, position: g.position }, link)
+    const png = await QRCode.toBuffer(link, { width: 700, margin: 2, errorCorrectionLevel: 'M' })
+    await ref.update({ email_status: 'diproses', dist_channel: 'email', dist_at: nowIso(), dist_by: c.profile.full_name })
+    try {
+      await kirimEmail({ to, subject, text, html, fromName: sender(set), attachment: { filename: 'undangan-qr.png', content: png, cid: 'qr-undangan' } })
+      await ref.update({ email_status: 'diterima', email_error: null })
+      await log('undangan_email', { id, name: g.name }, { channel: 'email', status: 'diterima', to })
+      return json({ ok: true })   // "diterima" = diterima penyedia SMTP, bukan bukti sudah dibaca
+    } catch (e) {
+      const m = e instanceof MailError ? e : new MailError((e as Error).message)
+      await ref.update({ email_status: 'gagal', email_error: m.message.slice(0, 200) })
+      await log('undangan_email', { id, name: g.name }, { channel: 'email', status: 'gagal', to, error: m.message.slice(0, 200) })
+      throw new HttpError(m.message, m.status)
+    }
+  }
+
+  if (b.action === 'send_wa') {   // kirim lewat Fonnte
     const id = needId(b.id), ref = col.doc(id), g = (await ref.get()).data()
     if (!g) throw new HttpError('Tamu tidak ditemukan.', 404)
     if (!isPhone(String(g.wa || ''))) throw new HttpError('Nomor WhatsApp tamu kosong atau tidak valid. Perbaiki di Data Tamu.')
     const set = await getSettings(c.db)
     if (set.wa_enabled === false) throw new HttpError('Pengiriman WhatsApp dinonaktifkan di Pengaturan WhatsApp.')
     if (!fonnteConfigured()) throw new HttpError('Fonnte belum dikonfigurasi. Minta Superadmin mengisi FONNTE_TOKEN.', 500)
-    const msg = [`Dear ${g.name},`, '', 'You are cordially invited to *IBEX 2026 Executive Golf Networking*', 'Saturday, 12 December 2026 · Semarang Royal Golf', 'Registration opens at 5:30 AM WIB', '', 'Your personal invitation and QR code:', guestLink(req, String(g.slug || id)), '', 'Please present the QR code at the registration desk. We look forward to seeing you.'].join('\n')
-    await ref.update({ dist_status: 'diproses', dist_channel: 'fonnte', dist_at: nowIso(), dist_by: c.profile.full_name })
+    const link = guestLink(req, String(g.slug || id)), email = String(g.email || '').trim(), arahEmail = isEmail(email)
+    const msg = arahEmail ? waArahEmail(g.name, email, sender(set), link) : waPenuh(g.name, link)
+    await ref.update({ wa_status: 'diproses', dist_channel: 'fonnte', dist_at: nowIso(), dist_by: c.profile.full_name })
     try {
       await kirimPesan(String(g.wa), msg)
-      await ref.update({ dist_status: 'diterima', dist_error: null })
+      await ref.update({ wa_status: 'diterima', wa_error: null })
       await log('undangan_wa', { id, name: g.name }, { channel: 'fonnte', status: 'diterima', to: g.wa })
-      return json({ ok: true })   // "diterima" = diterima Fonnte, bukan bukti sudah dibaca
+      return json({ ok: true, via: arahEmail ? 'arahan-email' : 'penuh' })   // "diterima" = diterima Fonnte, bukan bukti sudah dibaca
     } catch (e) {
       const m = e instanceof FonnteError ? e : new FonnteError((e as Error).message)
-      await ref.update({ dist_status: 'gagal', dist_error: m.message.slice(0, 200) })
+      await ref.update({ wa_status: 'gagal', wa_error: m.message.slice(0, 200) })
       await log('undangan_wa', { id, name: g.name }, { channel: 'fonnte', status: 'gagal', to: g.wa, error: m.message.slice(0, 200) })
       throw new HttpError(m.message, m.status)
     }

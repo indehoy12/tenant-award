@@ -1,7 +1,12 @@
 import type { Workbook, Worksheet } from 'exceljs'
-import type { Report, ReportContext } from './reports'
+import type { EventSettings } from './types'
+import type { Report } from './reports'
 import { fmtDate, fmtDateTime, hhmm, toCsv } from './utils'
 
+/** Laporan apa pun yang punya kolom + baris (Tenant Award maupun Golf). */
+export type SheetReport = Omit<Report, 'id' | 'file'>
+export interface WorkbookCtx { event: EventSettings | null; generatedAt: Date; /** teks baris ke-4 dan footer; bawaan: sistem Tenant Award */ system?: string; fallbackTitle?: string; /** true = tanpa logo (bawaan memakai piala Tenant Award) */ noLogo?: boolean }
+const SYSTEM = 'Sumber Rejeki Tech · Tenant Award Registration System'
 const BRAND = 'FF03194A', GOLD = 'FFD9A94A', BORDER = { style: 'thin' as const, color: { argb: 'FFCBD5E1' } }
 const colLetter = (n: number) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26) } return s }
 /** Excel menyimpan tanggal tanpa zona waktu; geser +7 jam agar tampil sebagai jam WIB di mana pun file dibuka. */
@@ -21,13 +26,13 @@ async function fetchLogo(url: string): Promise<{ base64: string; ext: 'png' | 'j
   } catch { return null }
 }
 
-function addSheet(wb: Workbook, ws: Worksheet, rep: Report, ctx: ReportContext, logoId: number | null) {
+function addSheet(wb: Workbook, ws: Worksheet, rep: SheetReport, ctx: WorkbookCtx, logoId: number | null) {
   const n = rep.columns.length, e = ctx.event, last = colLetter(n)
   rep.columns.forEach((c, i) => { ws.getColumn(i + 1).width = c.width })
   const head: [string, boolean][] = [
-    [rep.title.toUpperCase(), true], [[e?.event_name, e?.subtitle].filter(Boolean).join(' · ') || 'Tenant Excellence Awards', true],
+    [rep.title.toUpperCase(), true], [[e?.event_name, e?.subtitle].filter(Boolean).join(' · ') || ctx.fallbackTitle || 'Tenant Excellence Awards', true],
     [[e?.event_date ? fmtDate(e.event_date) : '', e?.start_time ? hhmm(e.start_time) + (e.end_time ? '–' + hhmm(e.end_time) : '') + ' WIB' : '', e?.venue_name || ''].filter(Boolean).join(' · '), false],
-    ['Sumber Rejeki Tech · Tenant Award Registration System', false], [`Dibuat: ${fmtDateTime(ctx.generatedAt.toISOString())} WIB`, false],
+    [ctx.system || SYSTEM, false], [`Dibuat: ${fmtDateTime(ctx.generatedAt.toISOString())} WIB`, false],
   ]
   const mergeTo = n >= 3 ? colLetter(n - 1) : last
   head.forEach(([t, bold], i) => {
@@ -71,10 +76,10 @@ function addSheet(wb: Workbook, ws: Worksheet, rep: Report, ctx: ReportContext, 
 }
 
 /** Satu file XLSX dengan satu atau lima sheet laporan. */
-export async function buildWorkbook(reports: Report[], ctx: ReportContext): Promise<Blob> {
+export async function buildWorkbook(reports: SheetReport[], ctx: WorkbookCtx): Promise<Blob> {
   const ExcelJS = (await import('exceljs')).default, wb = new ExcelJS.Workbook()
-  wb.creator = 'Sumber Rejeki Tech'; wb.created = ctx.generatedAt; wb.title = ctx.event?.event_name || 'Tenant Excellence Awards'
-  const logo = await loadLogo(ctx.event?.logo_url), logoId = logo ? wb.addImage({ base64: logo.base64, extension: logo.ext }) : null
+  wb.creator = 'Sumber Rejeki Tech'; wb.created = ctx.generatedAt; wb.title = ctx.event?.event_name || ctx.fallbackTitle || 'Tenant Excellence Awards'
+  const logo = ctx.noLogo ? null : await loadLogo(ctx.event?.logo_url), logoId = logo ? wb.addImage({ base64: logo.base64, extension: logo.ext }) : null
   for (const rep of reports) addSheet(wb, wb.addWorksheet(rep.sheet.slice(0, 31)), rep, ctx, logoId)
   return new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }

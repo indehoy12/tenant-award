@@ -7,11 +7,13 @@ export const GOLF_EVENT = { name: 'IBEX 2026 Executive Golf Networking', date: '
 
 export type Rsvp = 'ikut' | 'tidak'
 export type DistStatus = 'belum' | 'diproses' | 'diterima' | 'manual' | 'gagal'
+export type SendStatus = 'belum' | 'diproses' | 'diterima' | 'gagal'
 export interface GolfGuest {
   id: string; slug?: string; name: string; company?: string; position?: string; wa?: string; email?: string; notes?: string
   rsvp?: Rsvp | null; rsvp_at?: string; source?: 'form' | 'admin' | 'import'; created_at?: string
   checked_in_at: string | null; checked_in_by?: string | null; checked_in_via?: string | null
   dist_status?: DistStatus; dist_channel?: string; dist_at?: string; dist_by?: string; dist_error?: string | null
+  email_status?: SendStatus; email_error?: string | null; wa_status?: SendStatus; wa_error?: string | null
 }
 export interface GolfLog {
   id: string; type: string; guest_id: string | null; guest_name: string; company?: string; via?: string; channel?: string; status?: string
@@ -24,22 +26,32 @@ export const EMPTY_GUEST: GuestInput = { name: '', company: '', position: '', wa
 export const guestKey = (g: { id: string; slug?: string }) => g.slug || g.id
 export const guestLink = (g: { id: string; slug?: string }) => `${location.origin}/golf/${guestKey(g)}`
 export const confirmLink = () => `${location.origin}/golf/konfirmasi`
-export const distOf = (g: GolfGuest): DistStatus => g.dist_status || 'belum'
+/** Status per saluran. Data lama (sebelum ada pengiriman email) hanya punya dist_status dari Fonnte, jadi dibaca sebagai status WhatsApp. */
+export const emailOf = (g: GolfGuest): SendStatus => g.email_status || 'belum'
+export const waOf = (g: GolfGuest): SendStatus => g.wa_status || (g.dist_channel === 'fonnte' && g.dist_status && g.dist_status !== 'manual' ? g.dist_status : 'belum')
+/** Status undangan gabungan: terkirim bila email ATAU WhatsApp diterima penyedia, atau sudah dibagikan manual. */
+export const distOf = (g: GolfGuest): DistStatus => {
+  const e = emailOf(g), w = waOf(g)
+  if (e === 'diterima' || w === 'diterima') return 'diterima'
+  if (g.dist_status === 'manual') return 'manual'
+  if (e === 'diproses' || w === 'diproses') return 'diproses'
+  if (e === 'gagal' || w === 'gagal') return 'gagal'
+  return 'belum'
+}
 
 export const RSVP_LABEL: Record<string, string> = { ikut: 'Ikut', tidak: 'Tidak ikut' }
-export const SOURCE_LABEL: Record<string, string> = { form: 'Formulir', admin: 'Input panitia', import: 'Tempel massal' }
 export const DIST_LABEL: Record<DistStatus, [Tone, string]> = {
-  belum: ['gray', 'Belum dikirim'], diproses: ['blue', 'Sedang diproses'], diterima: ['green', 'Terkirim (WhatsApp)'], manual: ['indigo', 'Dibagikan manual'], gagal: ['red', 'Gagal'],
+  belum: ['gray', 'Belum dikirim'], diproses: ['blue', 'Sedang diproses'], diterima: ['green', 'Terkirim'], manual: ['indigo', 'Dibagikan manual'], gagal: ['red', 'Gagal'],
 }
-export const CHANNEL_LABEL: Record<string, string> = { fonnte: 'WhatsApp (Fonnte)', wa: 'WhatsApp manual', link: 'Salin tautan', pdf: 'Unduh PDF' }
+export const CHANNEL_LABEL: Record<string, string> = { email: 'Email', fonnte: 'WhatsApp (Fonnte)', wa: 'WhatsApp manual', link: 'Salin tautan', pdf: 'Unduh PDF' }
 export const VIA_LABEL: Record<string, string> = { kamera: 'Kamera', usb: 'Scanner USB', manual: 'Manual', daftar: 'Daftar kehadiran' }
 export const LOG_LABEL: Record<string, [Tone, string]> = {
   check_in: ['green', 'Check-in'], scan_ulang: ['amber', 'Scan ulang'], scan_tidak_valid: ['red', 'QR tidak valid'], batal_hadir: ['red', 'Batal hadir'],
   tamu_ditambah: ['blue', 'Tamu ditambah'], tamu_diubah: ['blue', 'Data diubah'], tamu_dihapus: ['gray', 'Tamu dihapus'],
-  undangan_wa: ['indigo', 'Kirim WhatsApp'], undangan_manual: ['indigo', 'Undangan manual'],
+  undangan_email: ['indigo', 'Kirim email'], undangan_wa: ['indigo', 'Kirim WhatsApp'], undangan_manual: ['indigo', 'Undangan manual'],
 }
 export const CHECKIN_TYPES = ['check_in', 'scan_ulang', 'scan_tidak_valid', 'batal_hadir']
-export const DIST_TYPES = ['undangan_wa', 'undangan_manual']
+export const DIST_TYPES = ['undangan_email', 'undangan_wa', 'undangan_manual']
 
 /** Memuat daftar dari fungsi `golf`, diperbarui otomatis (tanpa kedip) agar beberapa petugas melihat data yang sama. */
 function usePolled<T>(action: string, pick: (r: any) => T, params: Record<string, unknown> = {}, every = 15000) {
