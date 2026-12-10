@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { callFn } from './api'
+import type { Tone } from '../components/ui'
+
+/** Modul Golf berdiri sendiri: data, check-in, riwayat, dan distribusinya terpisah dari Tenant Award. */
+export const GOLF_EVENT = { name: 'IBEX 2026 Executive Golf Networking', date: 'Sabtu, 12 Desember 2026', venue: 'Semarang Royal Golf', reg: '05.30 WIB' }
+
+export type Rsvp = 'ikut' | 'tidak'
+export type DistStatus = 'belum' | 'diproses' | 'diterima' | 'manual' | 'gagal'
+export interface GolfGuest {
+  id: string; slug?: string; name: string; company?: string; position?: string; wa?: string; email?: string; notes?: string
+  rsvp?: Rsvp | null; rsvp_at?: string; source?: 'form' | 'admin' | 'import'; created_at?: string
+  checked_in_at: string | null; checked_in_by?: string | null; checked_in_via?: string | null
+  dist_status?: DistStatus; dist_channel?: string; dist_at?: string; dist_by?: string; dist_error?: string | null
+}
+export interface GolfLog {
+  id: string; type: string; guest_id: string | null; guest_name: string; company?: string; via?: string; channel?: string; status?: string
+  reason?: string; note?: string; error?: string; to?: string; by: string; at: string
+}
+export type GuestInput = Pick<GolfGuest, 'name' | 'company' | 'position' | 'wa' | 'email' | 'notes' | 'rsvp'>
+export const EMPTY_GUEST: GuestInput = { name: '', company: '', position: '', wa: '', email: '', notes: '', rsvp: null }
+
+/** Kunci tautan: nama tamu (slug), mis. /golf/budi-santoso. Tamu yang belum punya slug memakai id lama. */
+export const guestKey = (g: { id: string; slug?: string }) => g.slug || g.id
+export const guestLink = (g: { id: string; slug?: string }) => `${location.origin}/golf/${guestKey(g)}`
+export const confirmLink = () => `${location.origin}/golf/konfirmasi`
+export const distOf = (g: GolfGuest): DistStatus => g.dist_status || 'belum'
+
+export const RSVP_LABEL: Record<string, string> = { ikut: 'Ikut', tidak: 'Tidak ikut' }
+export const SOURCE_LABEL: Record<string, string> = { form: 'Formulir', admin: 'Input panitia', import: 'Tempel massal' }
+export const DIST_LABEL: Record<DistStatus, [Tone, string]> = {
+  belum: ['gray', 'Belum dikirim'], diproses: ['blue', 'Sedang diproses'], diterima: ['green', 'Terkirim (WhatsApp)'], manual: ['indigo', 'Dibagikan manual'], gagal: ['red', 'Gagal'],
+}
+export const CHANNEL_LABEL: Record<string, string> = { fonnte: 'WhatsApp (Fonnte)', wa: 'WhatsApp manual', link: 'Salin tautan', pdf: 'Unduh PDF' }
+export const VIA_LABEL: Record<string, string> = { kamera: 'Kamera', usb: 'Scanner USB', manual: 'Manual', daftar: 'Daftar kehadiran' }
+export const LOG_LABEL: Record<string, [Tone, string]> = {
+  check_in: ['green', 'Check-in'], scan_ulang: ['amber', 'Scan ulang'], scan_tidak_valid: ['red', 'QR tidak valid'], batal_hadir: ['red', 'Batal hadir'],
+  tamu_ditambah: ['blue', 'Tamu ditambah'], tamu_diubah: ['blue', 'Data diubah'], tamu_dihapus: ['gray', 'Tamu dihapus'],
+  undangan_wa: ['indigo', 'Kirim WhatsApp'], undangan_manual: ['indigo', 'Undangan manual'],
+}
+export const CHECKIN_TYPES = ['check_in', 'scan_ulang', 'scan_tidak_valid', 'batal_hadir']
+export const DIST_TYPES = ['undangan_wa', 'undangan_manual']
+
+/** Memuat daftar dari fungsi `golf`, diperbarui otomatis (tanpa kedip) agar beberapa petugas melihat data yang sama. */
+function usePolled<T>(action: string, pick: (r: any) => T, params: Record<string, unknown> = {}, every = 15000) {
+  const [data, setData] = useState<T | null>(null), [error, setError] = useState<string | null>(null), [loading, setLoading] = useState(true)
+  const alive = useRef(true), pickRef = useRef(pick), body = JSON.stringify(params)
+  pickRef.current = pick
+  const reload = useCallback(async () => {
+    try { const r = await callFn('golf', { action, ...JSON.parse(body) }); if (alive.current) { setData(pickRef.current(r)); setError(null) } }
+    catch (e) { if (alive.current) setError((e as Error).message || 'Gagal memuat data.') }
+    finally { if (alive.current) setLoading(false) }
+  }, [action, body])
+  useEffect(() => {
+    alive.current = true; void reload()
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void reload() }, every)
+    return () => { alive.current = false; window.clearInterval(t) }
+  }, [reload, every])
+  return { data, error, loading, reload }
+}
+export const useGolfGuests = () => usePolled<GolfGuest[]>('list', r => r.guests)
+export const useGolfLogs = (limit = 300, every = 15000) => usePolled<GolfLog[]>('history', r => r.logs, { limit }, every)
+
+export const golfStats = (list: GolfGuest[]) => {
+  const ikut = list.filter(g => g.rsvp === 'ikut').length, tidak = list.filter(g => g.rsvp === 'tidak').length
+  const hadir = list.filter(g => g.checked_in_at).length, aktif = list.filter(g => g.rsvp !== 'tidak').length
+  const terkirim = list.filter(g => ['diterima', 'manual'].includes(distOf(g))).length
+  return { total: list.length, ikut, tidak, belumKonfirmasi: list.length - ikut - tidak, hadir, aktif, belumHadir: list.filter(g => !g.checked_in_at && g.rsvp !== 'tidak').length, terkirim, belumKirim: list.length - terkirim, gagal: list.filter(g => distOf(g) === 'gagal').length }
+}
+
+export const waText = (g: GolfGuest) => `Dear ${g.name}, you are cordially invited to ${GOLF_EVENT.name} - ${GOLF_EVENT.date}, ${GOLF_EVENT.venue}. Your personal invitation & QR code: ${guestLink(g)}`
+export const waUrl = (g: GolfGuest) => `https://wa.me/${g.wa || ''}?text=${encodeURIComponent(waText(g))}`

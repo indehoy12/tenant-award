@@ -6,7 +6,7 @@ import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
 
 export default (req: Request) => guard(async () => {
   const cfg = configError(); if (cfg) return cfg
-  const c = await requireCaller(req, ['superadmin', 'admin']); if (isResponse(c)) return c
+  const c = await requireCaller(req, ['superadmin', 'admin'], 'any'); if (isResponse(c)) return c
   if (req.method === 'GET') {
     return json({ email: { configured: emailConfigured(), provider: 'Gmail SMTP' }, whatsapp: { configured: fonnteConfigured(), provider: 'Fonnte' },
       site_url: !!process.env.SITE_URL, qr_secret: !!process.env.QR_SECRET })

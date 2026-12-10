@@ -9,7 +9,7 @@ const ROWS: [string, React.ReactNode, React.ReactNode, React.ReactNode][] = [
   ['Undangan, QR Code, kirim email & WhatsApp', Y, Y, N], ['Laporan (5 jenis) & export XLSX/CSV', Y, Y, N], ['Riwayat check-in', Y, Y, Y],
   ['Pengaturan acara', Y, Y, N], ['Pengaturan email, WhatsApp, sistem & uji integrasi', Y, N, N], ['Melihat nilai API key / rahasia', N, N, N],
   ['Kelola akun pengguna', Y, P, N], ['Membuat/mengubah akun Superadmin, reset password', Y, N, N],
-  ['Audit log', Y, P, N], ['Menghapus / mengubah audit log atau riwayat check-in', N, N, N],
+  ['Membuka modul Tenant Award', Y, P, P], ['Membuka modul Golf Networking', Y, P, P], ['Audit log', Y, P, N], ['Menghapus / mengubah audit log atau riwayat check-in', N, N, N],
 ]
 export default function Roles() {
   return <>
@@ -18,6 +18,7 @@ export default function Roles() {
       <tbody className="divide-y divide-slate-100">{ROWS.map(([k, a, b, c]) => <tr key={k}><td className="td">{k}</td><td className="td text-center">{a}</td><td className="td text-center">{b}</td><td className="td text-center">{c}</td></tr>)}</tbody></table></div>
     <div className="mt-4 space-y-1 text-sm text-slate-600">
       <p><b>Admin — terbatas:</b> hanya mengelola akun operasional (Admin & Petugas), tidak dapat membuat/mengubah/menonaktifkan Superadmin, tidak dapat mengubah role sendiri, dan hanya melihat audit log operasional (bukan log akun, login, dan pengaturan sistem).</p>
+      <p><b>Akses acara:</b> setiap akun Admin/Petugas diberi akses <i>Tenant Award</i>, <i>Golf</i>, atau keduanya (kolom “Terbatas” di atas). Admin Golf tidak melihat menu maupun data tenant, begitu pula sebaliknya; Superadmin selalu memegang keduanya. Pembatasan ditegakkan di backend dan aturan Firestore.</p>
       <p><b>Petugas:</b> hanya melihat informasi tenant yang diperlukan untuk check-in (nama, kontak, kode undangan); tanpa email/WhatsApp tenant.</p></div>
   </>
 }

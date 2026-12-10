@@ -33,6 +33,9 @@ export const ACTIVITY_LABEL: Record<string, string> = {
 }
 export const REP_LABEL: Record<string, string> = { terdaftar: 'Terdaftar', hadir: 'Hadir', tidak_hadir: 'Tidak hadir', digantikan: 'Digantikan' }
 export const ROLE_LABEL: Record<string, string> = { superadmin: 'Superadmin', admin: 'Admin', petugas: 'Petugas Registrasi' }
+export const ACCESS_LABEL: Record<string, string> = { all: 'Tenant Award + Golf', tenant: 'Tenant Award', golf: 'Golf' }
+/** Nama peran yang menyebut acaranya, mis. "Admin Golf" atau "Petugas Registrasi Tenant Award". */
+export const roleTitle = (role: string, access?: string) => role === 'superadmin' || !access || access === 'all' ? ROLE_LABEL[role] || role : `${ROLE_LABEL[role] || role} ${ACCESS_LABEL[access]}`
 
 const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: TZ })
 const DM = new Intl.DateTimeFormat('id-ID', { timeZone: TZ, day: 'numeric', month: 'short' })

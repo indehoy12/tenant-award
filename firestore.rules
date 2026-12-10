@@ -7,6 +7,10 @@ service cloud.firestore {
     function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function staff() { return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && me().is_active == true; }
     function admin() { return staff() && me().role in ['superadmin', 'admin']; }
+    // Akses per acara: field `access` = 'tenant' | 'golf' | 'all' (Superadmin dan akun lama tanpa field = semua).
+    function tenantOk() { return me().role == 'superadmin' || me().get('access', 'all') in ['all', 'tenant']; }
+    function tstaff() { return staff() && tenantOk(); }
+    function tadmin() { return admin() && tenantOk(); }
 
     // profil: pengguna membaca profilnya sendiri (untuk mengetahui role); admin membaca semua
     match /users/{u} {
@@ -17,18 +21,19 @@ service cloud.firestore {
     match /settings/{id} { allow read: if staff(); }
 
     // data kontak tenant dan undangan hanya untuk admin; Petugas memakai `overview` (tanpa email/WhatsApp tenant)
-    match /tenants/{id} { allow read: if admin(); }
-    match /invitations/{id} { allow read: if admin(); }
-    match /distribution_logs/{id} { allow read: if admin(); }
+    match /tenants/{id} { allow read: if tadmin(); }
+    match /invitations/{id} { allow read: if tadmin(); }
+    match /distribution_logs/{id} { allow read: if tadmin(); }
 
-    match /representatives/{id} { allow read: if staff(); }
-    match /attendance/{id} { allow read: if staff(); }
-    match /overview/{id} { allow read: if staff(); }
-    match /checkin_logs/{id} { allow read: if staff(); }
-    match /rep_logs/{id} { allow read: if staff(); }
+    match /representatives/{id} { allow read: if tstaff(); }
+    match /attendance/{id} { allow read: if tstaff(); }
+    match /overview/{id} { allow read: if tstaff(); }
+    match /checkin_logs/{id} { allow read: if tstaff(); }
+    match /rep_logs/{id} { allow read: if tstaff(); }
     // seating: staf boleh melihat (denah, meja, kursi); perubahan hanya lewat fungsi `seating` (admin)
-    match /seating_tables/{id} { allow read: if staff(); }
-    match /seating_assignments/{id} { allow read: if staff(); }
-    match /seating_logs/{id} { allow read: if admin(); }
+    match /seating_tables/{id} { allow read: if tstaff(); }
+    match /seating_assignments/{id} { allow read: if tstaff(); }
+    match /seating_logs/{id} { allow read: if tadmin(); }
+    // golf_guests & golf_logs: tertutup untuk browser; hanya lewat fungsi `golf`
   }
 }

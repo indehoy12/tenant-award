@@ -4,10 +4,11 @@ import { doc, getDoc } from 'firebase/firestore'
 import { auth, db } from './firebase'
 import { resetLive } from './live'
 import { callFn } from './api'
-import type { Profile, Role } from './types'
+import type { Access, Profile, Role } from './types'
 
 interface AuthCtx {
   loading: boolean; session: User | null; profile: Profile | null; role: Role | null
+  /** Modul yang boleh dibuka akun ini */ access: Access; canTenant: boolean; canGolf: boolean
   signIn(email: string, password: string): Promise<void>; signOut(): Promise<void>
 }
 const Ctx = createContext<AuthCtx>(null as unknown as AuthCtx)
@@ -46,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => { void logAuth('logout'); resetLive(); await fbSignOut(auth); setProfile(null); setSession(null) }, [])
 
-  const value = useMemo(() => ({ loading, session, profile, role: profile?.role ?? null, signIn, signOut }), [loading, session, profile, signIn, signOut])
+  const role = profile?.role ?? null, access: Access = role === 'superadmin' ? 'all' : profile?.access === 'tenant' || profile?.access === 'golf' ? profile.access : 'all'
+  const value = useMemo(() => ({ loading, session, profile, role, access, canTenant: access !== 'golf', canGolf: access !== 'tenant', signIn, signOut }), [loading, session, profile, role, access, signIn, signOut])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -97,3 +97,24 @@ Urutan: **(1)** Seating › Manajemen Meja › *Import XLSX* (file meja: Nomor M
 - **Hanya nomor meja** yang dipakai; nomor kursi tidak ada di tampilan, import, laporan, maupun undangan. Tiap perwakilan menempati satu tempat di meja (tenant tanpa perwakilan = satu tempat); tempat internal dipilih otomatis. Kolom *Meja* boleh berisi `Meja 3` atau `3`; satu tenant di beberapa meja: `Meja 3; Meja 4`. Format lama (`Meja 3 · Kursi 1, 2`) tetap terbaca, nomor kursinya diabaikan.
 - Denah mengikuti sheet EO: panggung kanan, FOH kiri, karpet merah tengah; meja 1–26 otomatis diposisikan bila X/Y kosong; warna per kelompok meja.
 - Penempatan "yatim" (tenant sudah dihapus) tidak dihitung/ditampilkan dan bisa dibersihkan; *Hapus semua data* kini ikut mengosongkan penempatan (meja tetap); hapus tenant melepas tempatnya di meja.
+
+## Modul Golf Networking (12 Des 2026)
+
+Berdiri sendiri, tidak memakai data tenant. Koleksi Firestore sendiri: `golf_guests` (tamu) dan `golf_logs` (riwayat check-in & distribusi), keduanya hanya diakses lewat fungsi `golf` (browser tidak punya akses langsung).
+
+| Menu | Rute | Role |
+|---|---|---|
+| Dashboard Golf | `/app/golf` | semua |
+| Data Tamu | `/app/golf/tamu` | semua (ubah/tambah/hapus: admin) |
+| Link & QR Code | `/app/golf/undangan` | admin |
+| Distribusi Undangan | `/app/golf/distribusi` | admin |
+| Scan QR Code | `/app/golf/scan` | semua |
+| Data Kehadiran | `/app/golf/kehadiran` | semua (batal hadir: admin) |
+| Riwayat Check-in | `/app/golf/riwayat` | semua |
+| Laporan Golf | `/app/golf/laporan` | admin |
+
+Kolom data tamu = kolom formulir konfirmasi publik (`/golf/konfirmasi`): nama, perusahaan, jabatan, WhatsApp, email, konfirmasi (ikut/tidak), catatan. Petugas registrasi tidak menerima WhatsApp/email/status distribusi tamu. Distribusi WhatsApp memakai Fonnte yang sama dengan Tenant Award (`FONNTE_TOKEN`).
+
+### Akses per acara & tautan nama (Golf)
+- Setiap akun Admin/Petugas punya **Akses acara**: Tenant Award, Golf, atau keduanya (Superadmin selalu keduanya; akun lama tanpa field dianggap keduanya). Diatur di Manajemen Pengguna. Dipaksa di backend (`requireCaller(..., scope)`), `firestore.rules`, menu, dan rute. **Deploy ulang aturan:** `firebase deploy --only firestore:rules`.
+- Tautan undangan Golf berbentuk `/golf/<nama-tamu>` (mis. `/golf/budi-santoso`; nama kembar diberi `-2`, dst). Tautan lama berbentuk kode acak tetap berlaku. Slug tamu lama dibuat otomatis saat Admin membuka halaman Golf.

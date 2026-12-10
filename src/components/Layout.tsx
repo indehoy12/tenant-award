@@ -2,32 +2,39 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { LayoutDashboard, Building2, Mail, ScanLine, FileBarChart, Users, ShieldCheck, Settings, ChevronsLeft, ChevronsRight, Menu, X, LogOut, KeyRound, ChevronDown, Armchair } from 'lucide-react'
 import { Trophy } from './Brand'
+import { GolfIcon } from './GolfIcon'
 import { useAuth } from '../lib/auth'
 import { useEvent } from '../lib/event'
 import { warmCol } from '../lib/live'
 import { updatePassword } from 'firebase/auth'
 import { auth } from '../lib/firebase'
-import { ROLE_LABEL, cn } from '../lib/utils'
+import { roleTitle, cn } from '../lib/utils'
+import { GOLF_EVENT } from '../lib/golf'
 import type { Role } from '../lib/types'
 import { Field, Modal, Skeleton, useUI } from './ui'
 
 interface Item { label: string; to: string; roles?: Role[] }
-interface Group { label: string; icon: ReactNode; roles?: Role[]; items: Item[] }
+/** scope: modul pemilik menu. Akun berakses 'golf' tidak melihat menu Tenant Award dan sebaliknya (Superadmin melihat semuanya). */
+interface Group { label: string; icon: ReactNode; roles?: Role[]; scope?: 'tenant' | 'golf'; items: Item[] }
 const ADM: Role[] = ['superadmin', 'admin'], SUP: Role[] = ['superadmin']
 
 /** Struktur sidebar mengikuti alur kerja (PRD 7.3). Disaring per role; pembatasan sebenarnya ada di backend + RLS. */
 export const MENU: Group[] = [
-  { label: 'Dashboard', icon: <LayoutDashboard size={18} />, roles: ADM, items: [{ label: 'Dashboard', to: '/app/dashboard' }] },
-  { label: 'Manajemen Tenant', icon: <Building2 size={18} />, roles: ADM, items: [{ label: 'Data Tenant', to: '/app/tenant' }, { label: 'Import Tenant', to: '/app/tenant/import' }] },
-  { label: 'Undangan', icon: <Mail size={18} />, roles: ADM, items: [
+  { label: 'Dashboard', scope: 'tenant', icon: <LayoutDashboard size={18} />, roles: ADM, items: [{ label: 'Dashboard', to: '/app/dashboard' }] },
+  { label: 'Manajemen Tenant', scope: 'tenant', icon: <Building2 size={18} />, roles: ADM, items: [{ label: 'Data Tenant', to: '/app/tenant' }, { label: 'Import Tenant', to: '/app/tenant/import' }] },
+  { label: 'Undangan', scope: 'tenant', icon: <Mail size={18} />, roles: ADM, items: [
     { label: 'Link & QR Code', to: '/app/undangan/generate' }, { label: 'Daftar Undangan', to: '/app/undangan' },
     { label: 'Distribusi Undangan', to: '/app/undangan/distribusi' }] },
-  { label: 'Seating', icon: <Armchair size={18} />, items: [{ label: 'Denah Interaktif', to: '/app/seating' }, { label: 'Alokasi Meja', to: '/app/seating/alokasi', roles: ADM }, { label: 'Manajemen Meja', to: '/app/seating/meja', roles: ADM }] },
-  { label: 'Registrasi Acara', icon: <ScanLine size={18} />, items: [
+  { label: 'Seating', scope: 'tenant', icon: <Armchair size={18} />, items: [{ label: 'Denah Interaktif', to: '/app/seating' }, { label: 'Alokasi Meja', to: '/app/seating/alokasi', roles: ADM }, { label: 'Manajemen Meja', to: '/app/seating/meja', roles: ADM }] },
+  { label: 'Registrasi Acara', scope: 'tenant', icon: <ScanLine size={18} />, items: [
     { label: 'Dashboard Registrasi', to: '/app/registrasi' }, { label: 'Scan QR Code', to: '/app/registrasi/scan' },
     { label: 'Data Kehadiran', to: '/app/registrasi/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/registrasi/riwayat' }] },
-  { label: 'Golf 12 Des', icon: <ScanLine size={18} />, items: [{ label: 'Tamu & Check-in Golf', to: '/app/golf' }, { label: 'Laporan Golf', to: '/app/golf/laporan', roles: ADM }] },
-  { label: 'Laporan', icon: <FileBarChart size={18} />, roles: ADM, items: [{ label: 'Laporan', to: '/app/laporan' }] },
+  { label: 'Golf Networking', icon: <GolfIcon size={18} />, scope: 'golf', items: [
+    { label: 'Dashboard Golf', to: '/app/golf' }, { label: 'Data Tamu', to: '/app/golf/tamu' },
+    { label: 'Link & QR Code', to: '/app/golf/undangan', roles: ADM }, { label: 'Distribusi Undangan', to: '/app/golf/distribusi', roles: ADM },
+    { label: 'Scan QR Code', to: '/app/golf/scan' }, { label: 'Data Kehadiran', to: '/app/golf/kehadiran' }, { label: 'Riwayat Check-in', to: '/app/golf/riwayat' },
+    { label: 'Laporan Golf', to: '/app/golf/laporan', roles: ADM }] },
+  { label: 'Laporan', scope: 'tenant', icon: <FileBarChart size={18} />, roles: ADM, items: [{ label: 'Laporan', to: '/app/laporan' }] },
   { label: 'Manajemen Pengguna', icon: <Users size={18} />, roles: SUP, items: [
     { label: 'Data Pengguna', to: '/app/pengguna' }, { label: 'Tambah Pengguna', to: '/app/pengguna/tambah' }, { label: 'Role dan Hak Akses', to: '/app/pengguna/role' }] },
   { label: 'Aktivitas Sistem', icon: <ShieldCheck size={18} />, roles: SUP, items: [{ label: 'Audit Log', to: '/app/aktivitas/audit' }, { label: 'Aktivitas Pengguna', to: '/app/aktivitas/pengguna' }] },
@@ -53,27 +60,27 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
 }
 
 export function Layout() {
-  const { profile, role, signOut } = useAuth(), { event } = useEvent(), nav = useNavigate(), ui = useUI()
+  const { profile, role, access, canTenant, canGolf, signOut } = useAuth(), { event } = useEvent(), nav = useNavigate(), ui = useUI()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sbCollapsed') === '1'), [drawer, setDrawer] = useState(false), [menu, setMenu] = useState(false), [pwd, setPwd] = useState(false)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const toggleCollapse = () => setCollapsed(c => { localStorage.setItem('sbCollapsed', c ? '0' : '1'); return !c })
-  const groups = MENU.filter(g => !g.roles || (role && g.roles.includes(role))).map(g => ({ ...g, items: g.items.filter(i => !i.roles || (role && i.roles.includes(role))) })).filter(g => g.items.length)
+  const groups = MENU.filter(g => (g.scope !== 'tenant' || canTenant) && (g.scope !== 'golf' || canGolf)).filter(g => !g.roles || (role && g.roles.includes(role))).map(g => ({ ...g, items: g.items.filter(i => !i.roles || (role && i.roles.includes(role))) })).filter(g => g.items.length)
   const logout = async () => { if (await ui.confirm({ title: 'Keluar dari aplikasi?', text: 'Anda perlu login kembali untuk melanjutkan.', okLabel: 'Keluar' })) { await signOut(); nav('/login') } }
   const mini = collapsed && !drawer
   // Data dimuat di latar belakang sejak masuk, jadi berpindah menu langsung menampilkan isi (tanpa menunggu unduhan per halaman).
   useEffect(() => {
     if (!role) return
-    const rel: (() => void)[] = [warmCol('overview'), warmCol('seating_tables'), warmCol('seating_assignments')]
+    const rel: (() => void)[] = canTenant ? [warmCol('overview'), warmCol('seating_tables'), warmCol('seating_assignments')] : []   // akun khusus Golf tidak boleh/perlu membaca data tenant
     let t = 0
-    if (role !== 'petugas') t = window.setTimeout(() => { ['invitations', 'tenants', 'attendance', 'representatives'].forEach(n => rel.push(warmCol(n))) }, 1200)
+    if (canTenant && role !== 'petugas') t = window.setTimeout(() => { ['invitations', 'tenants', 'attendance', 'representatives'].forEach(n => rel.push(warmCol(n))) }, 1200)
     return () => { window.clearTimeout(t); rel.forEach(f => f()) }
-  }, [role])
+  }, [role, canTenant])
 
   const side = (
     <aside className={cn('flex h-full flex-col border-r border-slate-200 bg-white', mini ? 'w-[68px]' : 'w-64', drawer && 'pb-[calc(var(--badge-h)+env(safe-area-inset-bottom,0px))] lg:pb-0')}>
       <div className="flex h-16 items-center gap-2.5 border-b border-gold-500/40 bg-brand-900 px-4 text-white">
         {event?.logo_url ? <img src={event.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : <Trophy className="h-10 w-10 shrink-0" />}
-        {!mini && <div className="min-w-0"><div className="truncate font-display text-sm font-bold leading-tight gold-text">{event?.event_name?.replace(/^Industropolis Batang\s+/i, '') || 'Tenant Excellence Awards'}</div><div className="text-[11px] text-white/70">Registrasi Tenant{event?.subtitle ? ` · ${event.subtitle}` : ''}</div></div>}
+        {!mini && <div className="min-w-0"><div className="truncate font-display text-sm font-bold leading-tight gold-text">{access === 'golf' ? 'Golf Networking' : event?.event_name?.replace(/^Industropolis Batang\s+/i, '') || 'Tenant Excellence Awards'}</div><div className="text-[11px] text-white/70">{access === 'golf' ? 'IBEX 2026 · 12 Des 2026' : `Registrasi Tenant${event?.subtitle ? ` · ${event.subtitle}` : ''}`}</div></div>}
         {drawer && <button className="btn ml-auto !p-1.5 text-white hover:bg-white/10 lg:hidden" aria-label="Tutup menu" onClick={() => setDrawer(false)}><X size={18} /></button>}
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto p-2.5" aria-label="Menu utama">
@@ -100,11 +107,11 @@ export function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
           <button className="btn btn-ghost !p-2 lg:hidden" aria-label="Buka menu" onClick={() => setDrawer(true)}><Menu size={20} /></button>
-          <div className="min-w-0 flex-1 truncate text-sm font-medium text-slate-600">{event?.event_name || 'Tenant Excellence Awards'}</div>
+          <div className="min-w-0 flex-1 truncate text-sm font-medium text-slate-600">{access === 'golf' ? GOLF_EVENT.name : event?.event_name || 'Tenant Excellence Awards'}</div>
           <div className="relative">
             <button className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu}>
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-900 text-sm font-semibold text-gold-300">{(profile?.full_name || '?')[0].toUpperCase()}</div>
-              <div className="hidden text-left sm:block"><div className="text-sm font-medium leading-tight">{profile?.full_name}</div><div className="text-[11px] text-slate-500">{role && ROLE_LABEL[role]}</div></div></button>
+              <div className="hidden text-left sm:block"><div className="text-sm font-medium leading-tight">{profile?.full_name}</div><div className="text-[11px] text-slate-500">{role && roleTitle(role, access)}</div></div></button>
             {menu && <><div className="fixed inset-0 z-30" onClick={() => setMenu(false)} /><div className="absolute right-0 z-40 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg" role="menu">
               <div className="truncate px-3 py-1.5 text-xs text-slate-500">{profile?.email}</div>
               <button className="btn btn-ghost w-full !justify-start" role="menuitem" onClick={() => { setMenu(false); setPwd(true) }}><KeyRound size={16} /> Ganti password</button>

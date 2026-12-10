@@ -12,7 +12,7 @@ export default (req: Request) => guard(async () => {
     return json({ ok: true })
   }
   if (event === 'login_success' || event === 'logout') {
-    const c = await requireCaller(req, ['superadmin', 'admin', 'petugas']); if (isResponse(c)) return c
+    const c = await requireCaller(req, ['superadmin', 'admin', 'petugas'], 'any'); if (isResponse(c)) return c
     await audit(c, event === 'logout' ? 'logout' : 'login', 'auth', event === 'logout' ? 'Logout' : 'Login berhasil')
     return json({ ok: true })
   }

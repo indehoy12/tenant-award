@@ -1,7 +1,7 @@
 // Manajemen akun (Superadmin penuh; Admin terbatas pada akun operasional). Aksi: create | update | reset_password
 // Login memakai Firebase Authentication; profil/role disimpan di koleksi `users` (id dokumen = UID).
 import { randomBytes } from 'node:crypto'
-import { json, configError, requireCaller, isResponse, audit, nowIso, guard, type Role, type Profile, clearProfileCache } from '../lib/common.mts'
+import { json, configError, requireCaller, isResponse, audit, nowIso, guard, ACCESS, accessOf, type Role, type Profile, type Access, clearProfileCache } from '../lib/common.mts'
 import { isEmail } from '../../shared/codes.ts'
 
 const ROLES: Role[] = ['superadmin', 'admin', 'petugas']
@@ -11,7 +11,7 @@ export default (req: Request) => guard(async () => {
   if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
   const cfg = configError(); if (cfg) return cfg
   const c = await requireCaller(req, ['superadmin']); if (isResponse(c)) return c
-  const b = await req.json().catch(() => ({})) as { action?: string; id?: string; full_name?: string; email?: string; password?: string; role?: Role; is_active?: boolean }
+  const b = await req.json().catch(() => ({})) as { action?: string; id?: string; full_name?: string; email?: string; password?: string; role?: Role; access?: Access; is_active?: boolean }
   const isSuper = c.profile.role === 'superadmin', users = c.db.collection('users')
 
   if (b.action === 'create') {
@@ -22,10 +22,10 @@ export default (req: Request) => guard(async () => {
     let uid: string
     try { uid = (await c.auth.createUser({ email, password: b.password!, displayName: full_name, emailVerified: true })).uid }
     catch (e) { const code = (e as { code?: string }).code || ''; return json({ error: code === 'auth/email-already-exists' ? 'Email sudah terdaftar.' : `Gagal membuat akun: ${(e as Error).message}` }, 400) }
-    const ts = nowIso()
-    try { await users.doc(uid).set({ full_name, email, role, is_active: true, created_at: ts, updated_at: ts }) }
+    const ts = nowIso(), access: Access = role === 'superadmin' ? 'all' : ACCESS.includes(b.access as Access) ? b.access as Access : 'all'
+    try { await users.doc(uid).set({ full_name, email, role, access, is_active: true, created_at: ts, updated_at: ts }) }
     catch (e) { await c.auth.deleteUser(uid); return json({ error: `Gagal membuat profil: ${(e as Error).message}` }, 400) }
-    await audit(c, 'buat_akun', 'pengguna', `Membuat akun ${email} (${role})`, { new: { email, role, full_name } })
+    await audit(c, 'buat_akun', 'pengguna', `Membuat akun ${email} (${role}, akses ${access})`, { new: { email, role, access, full_name } })
     return json({ ok: true, id: uid })
   }
 
@@ -40,6 +40,8 @@ export default (req: Request) => guard(async () => {
     if (b.email !== undefined) { const e = b.email.trim().toLowerCase(); if (!isEmail(e)) return json({ error: 'Email tidak valid.' }, 400); patch.email = e }
     if (b.role !== undefined) { if (!ROLES.includes(b.role)) return json({ error: 'Role tidak valid.' }, 400); patch.role = b.role }
     if (b.is_active !== undefined) patch.is_active = !!b.is_active
+    if (b.access !== undefined) { if (!ACCESS.includes(b.access)) return json({ error: 'Akses tidak valid.' }, 400); patch.access = b.access }
+    if ((patch.role ?? target.role) === 'superadmin') patch.access = 'all'   // Superadmin selalu memegang kedua modul
     if (!isSuper) {   // batasan Admin (PRD 5.2)
       if (target.role === 'superadmin') return json({ error: 'Admin tidak dapat mengubah akun Superadmin.' }, 403)
       if (patch.role === 'superadmin') return json({ error: 'Admin tidak dapat menjadikan akun sebagai Superadmin.' }, 403)
@@ -59,8 +61,8 @@ export default (req: Request) => guard(async () => {
     }
     if (patch.is_active === false) await c.auth.revokeRefreshTokens(target.id).catch(() => {})   // paksa keluar dari semua perangkat
     await users.doc(target.id).update({ ...patch, updated_at: nowIso() })
-    const act = patch.is_active !== undefined && patch.is_active !== target.is_active ? (patch.is_active ? 'aktifkan_akun' : 'nonaktifkan_akun') : patch.role && patch.role !== target.role ? 'ubah_role' : 'ubah_akun'
-    clearProfileCache(); await audit(c, act, 'pengguna', `Mengubah akun ${target.email}`, { old: { full_name: target.full_name, email: target.email, role: target.role, is_active: target.is_active }, new: patch })
+    const act = patch.is_active !== undefined && patch.is_active !== target.is_active ? (patch.is_active ? 'aktifkan_akun' : 'nonaktifkan_akun') : patch.role && patch.role !== target.role ? 'ubah_role' : patch.access && patch.access !== accessOf(target) ? 'ubah_akses' : 'ubah_akun'
+    clearProfileCache(); await audit(c, act, 'pengguna', `Mengubah akun ${target.email}`, { old: { full_name: target.full_name, email: target.email, role: target.role, access: accessOf(target), is_active: target.is_active }, new: patch })
     return json({ ok: true })
   }
 

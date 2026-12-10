@@ -1,8 +1,10 @@
 export type Role = 'superadmin' | 'admin' | 'petugas'
+/** Cakupan akses akun: Tenant Award, Golf, atau keduanya (Superadmin selalu keduanya; akun lama tanpa field = keduanya). */
+export type Access = 'all' | 'tenant' | 'golf'
 export type RepStatus = 'terdaftar' | 'hadir' | 'tidak_hadir' | 'digantikan'
 export type SendStatus = 'belum' | 'diproses' | 'diterima' | 'gagal'
 
-export interface Profile { id: string; full_name: string; email: string; role: Role; is_active: boolean; created_at: string; updated_at: string }
+export interface Profile { id: string; full_name: string; email: string; role: Role; access?: Access; is_active: boolean; created_at: string; updated_at: string }
 
 export interface EventSettings {
   id: string; event_name: string; description: string | null; event_date: string | null; start_time: string | null; end_time: string | null

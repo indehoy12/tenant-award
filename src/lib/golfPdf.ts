@@ -29,3 +29,25 @@ export async function downloadGolf(id: string, name: string) {
   a.download = `Undangan Golf IBEX - ${name.replace(/[\\/:*?"<>|]/g, '')}.pdf`; a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 10000)
 }
+
+/** Lembar undangan sebagai gambar (nama tamu + QR sudah tercetak), sama persis dengan isi PDF; dipakai halaman tautan agar langsung tampil sebagai undangan. */
+export async function golfPages(key: string, name: string): Promise<string[]> {
+  const load = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Gambar undangan gagal dimuat.')); i.src = src })
+  const text = name.toUpperCase().replace(/[^\x20-\x7e\xa0-\xff]/g, ''), gold = '#ffd966', white = '#ffffff', FONT = 'Helvetica, Arial, "Liberation Sans", sans-serif'
+  const qr = await load(await QRCode.toDataURL(`${location.origin}/golf/${key}`, { margin: 3, width: 800 }))
+  const out: string[] = []
+  for (const file of ['p1', 'qr', 'p2']) {
+    const img = await load(`/golf/${file}.jpg`), cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight
+    const x = cv.getContext('2d')!; x.drawImage(img, 0, 0); x.textBaseline = 'alphabetic'
+    const w1 = (t: string) => { x.font = `bold 100px ${FONT}`; return x.measureText(t).width / 100 }   // lebar teks pada ukuran 1
+    const center = (t: string, y: number, max: number, color: string) => { const size = Math.min(max, 640 / w1(t)); x.font = `bold ${size}px ${FONT}`; x.fillStyle = color; x.fillText(t, (cv.width - w1(t) * size) / 2, y) }
+    if (file === 'p1') { const size = Math.min(26, 385 / w1(text)); x.font = `bold ${size}px ${FONT}`; x.fillStyle = gold; x.fillText(text, 195, 601) }
+    if (file === 'qr') {
+      center('REGISTRATION QR CODE', 370, 24, gold)
+      x.fillStyle = '#fff'; x.fillRect((cv.width - 200) / 2, 385, 200, 200); x.drawImage(qr, (cv.width - 200) / 2, 385, 200, 200)
+      center(text, 618, 28, gold); center('Please present this QR code at the registration desk.', 642, 17, white)
+    }
+    out.push(cv.toDataURL('image/jpeg', 0.92))
+  }
+  return out
+}

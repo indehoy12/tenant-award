@@ -7,7 +7,11 @@ import { createHash, createHmac, randomInt } from 'node:crypto'
 import { CODE_ALPHABET } from '../../shared/codes.ts'
 
 export type Role = 'superadmin' | 'admin' | 'petugas'
-export interface Profile { id: string; full_name: string; email: string; role: Role; is_active: boolean; created_at?: string; updated_at?: string }
+/** Cakupan akses akun: Tenant Award, Golf, atau keduanya. Superadmin selalu 'all'. Akun lama tanpa field ini dianggap 'all'. */
+export type Access = 'all' | 'tenant' | 'golf'
+export const ACCESS: Access[] = ['all', 'tenant', 'golf']
+export interface Profile { id: string; full_name: string; email: string; role: Role; access?: Access; is_active: boolean; created_at?: string; updated_at?: string }
+export const accessOf = (p: { role: string; access?: string }): Access => p.role === 'superadmin' ? 'all' : (ACCESS as string[]).includes(p.access || '') ? p.access as Access : 'all'
 
 export const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
@@ -56,7 +60,7 @@ const profileCache = new Map<string, { at: number; p: FirebaseFirestore.Document
 export const clearProfileCache = () => profileCache.clear()
 
 /** Memeriksa token login + role + status akun aktif. Mengembalikan Caller atau Response error. */
-export async function requireCaller(req: Request, roles: Role[]): Promise<Caller | Response> {
+export async function requireCaller(req: Request, roles: Role[], scope: 'tenant' | 'golf' | 'any' = 'tenant'): Promise<Caller | Response> {
   const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
   if (!jwt) return json({ error: 'Sesi login tidak ditemukan. Silakan login ulang.' }, 401)
   const auth = fauth(); let uid: string
@@ -67,6 +71,8 @@ export async function requireCaller(req: Request, roles: Role[]): Promise<Caller
   else { p = (await db.collection('users').doc(uid).get()).data(); profileCache.set(uid, { at: Date.now(), p }); if (profileCache.size > 200) profileCache.clear() }
   if (!p || !p.is_active) return json({ error: 'Akun tidak aktif.' }, 403)
   if (!roles.includes(p.role as Role)) return json({ error: 'Anda tidak berwenang melakukan tindakan ini.' }, 403)
+  const acc = accessOf(p as Profile)   // pemisahan Tenant Award vs Golf: default fungsi = 'tenant'; fungsi Golf memakai 'golf'; 'any' = lintas modul
+  if (scope !== 'any' && acc !== 'all' && acc !== scope) return json({ error: `Akun Anda tidak memiliki akses ke modul ${scope === 'golf' ? 'Golf' : 'Tenant Award'}.` }, 403)
   return { uid, profile: { ...(p as Profile), id: uid }, db, auth, ip: clientIp(req), ua: (req.headers.get('user-agent') || '').slice(0, 300) }
 }
 export const isResponse = (x: unknown): x is Response => x instanceof Response
