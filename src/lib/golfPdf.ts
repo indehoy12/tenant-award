@@ -40,7 +40,7 @@ export async function golfPages(key: string, name: string): Promise<string[]> {
     const img = await load(`/golf/${file}.jpg`), cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight
     const x = cv.getContext('2d')!; x.drawImage(img, 0, 0); x.textBaseline = 'alphabetic'
     const w1 = (t: string) => { x.font = `bold 100px ${FONT}`; return x.measureText(t).width / 100 }   // lebar teks pada ukuran 1
-    const center = (t: string, y: number, max: number, color: string) => { const size = Math.min(max, 640 / w1(t)); x.font = `bold ${size}px ${FONT}`; x.fillStyle = color; x.fillText(t, (cv.width - w1(t) * size) / 2, y) }
+    const center = (t: string, y: number, max: number, color: string) => { const size = Math.min(max, 640 / w1(t)), left = (cv.width - w1(t) * size) / 2; x.font = `bold ${size}px ${FONT}`; x.fillStyle = color; x.fillText(t, left, y) }   // w1() mengubah font, jadi harus dipanggil SEBELUM font final diset
     if (file === 'p1') { const size = Math.min(26, 385 / w1(text)); x.font = `bold ${size}px ${FONT}`; x.fillStyle = gold; x.fillText(text, 195, 601) }
     if (file === 'qr') {
       center('REGISTRATION QR CODE', 370, 24, gold)
