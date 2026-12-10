@@ -6,8 +6,8 @@ import { useCol } from '../lib/live'
 import { seatFn, useSeating } from '../lib/seating'
 import { norm, readSheets, type SheetData } from '../lib/sheet'
 import { isCompanyHead, isReserveHead, planTenants, splitSheets, TENANT_ALIAS } from '../lib/importPlan'
-import { planSync } from '../../shared/syncplan'
-import type { AttendanceOverview, Representative, Tenant } from '../lib/types'
+import { planSync, sentIds } from '../../shared/syncplan'
+import type { AttendanceOverview, Invitation, Representative, Tenant } from '../lib/types'
 import { downloadBlob, toCsv } from '../lib/utils'
 import { Alert, Badge, PageHeader, Section, useUI } from '../components/ui'
 
@@ -17,12 +17,13 @@ const MAX_ROWS = 1000
 
 export default function ImportTenants() {
   const ui = useUI(), existing = useCol<Tenant>('tenants'), repsCol = useCol<Representative>('representatives'), seating = useSeating(), input = useRef<HTMLInputElement>(null)
-  const overview = useCol<AttendanceOverview>('overview')
+  const overview = useCol<AttendanceOverview>('overview'), invs = useCol<Invitation>('invitations')
+  const [keep, setKeep] = useState<Set<string>>(new Set())
   const [file, setFile] = useState(''), [sheet, setSheet] = useState(''), [data, setData] = useState<{ tsh: SheetData; rsh: SheetData[] } | null>(null), [sync, setSync] = useState(false), [err, setErr] = useState('')
   const [result, setResult] = useState<{ total: number; ok: number; updated: number; seated: number; reserved: number; removed: number; failed: { line: number; name: string; reason: string }[] } | null>(null)
 
   const parse = async (f: File) => {
-    setErr(''); setData(null); setSync(false); setResult(null); setFile(f.name); setSheet('')
+    setErr(''); setData(null); setSync(false); setKeep(new Set()); setResult(null); setFile(f.name); setSheet('')
     try {
       const { tenant: tsh, reserve: rsh } = splitSheets(await readSheets(f, cells => isCompanyHead(cells) || isReserveHead(cells)))
       if (!tsh) throw new Error('Kolom "Nama Perusahaan" tidak ditemukan di sheet mana pun. Gunakan template atau sheet "Data Tenant" dari laporan.')
@@ -40,20 +41,21 @@ export default function ImportTenants() {
     const ctx = { existing: existing.rows, tables: seating.tables, seats: [...seating.asg, ...seating.orphans] }   // penempatan sisa tenant terhapus (orphans) tetap dianggap terisi sampai dibersihkan
     const repCount = new Map<string, number>(); repsCol.rows.forEach(r => { if (r.attendance_status !== 'digantikan') repCount.set(r.tenant_id, (repCount.get(r.tenant_id) || 0) + 1) })
     const base = planTenants(data.tsh, data.rsh, { ...ctx, repCount })
-    if (!sync) return { ...base, diff: null, input: null }
+    if (!sync) return { ...base, diff: null, input: null, sent: new Set<string>() }
     const input = {
       rows: base.rows.map(r => ({ company: r.company, table: r.table, reps: r.reps })),
       hasTable: data.tsh.headers.some(h => TENANT_ALIAS.table.includes(norm(h))),
       reserve: data.rsh.length ? base.resv.filter(r => r.state !== 'error').map(r => [r.table, r.count] as [number, number]) : null,
     }
-    const diff = planSync({ ...input, tenants: ctx.existing.filter(t => !t.deleted_at), seats: ctx.seats, reps: repsCol.rows, checkedIn: new Set(overview.rows.filter(o => o.checked_in).map(o => o.tenant_id)) })
+    const sent = sentIds(invs.rows)
+    const diff = planSync({ ...input, keep: new Set([...keep, ...sent]), tenants: ctx.existing.filter(t => !t.deleted_at), seats: ctx.seats, reps: repsCol.rows, checkedIn: new Set(overview.rows.filter(o => o.checked_in).map(o => o.tenant_id)) })
     const gone = new Set(diff.remove.map(t => t.id)), freed = new Set(diff.release)
-    return { ...planTenants(data.tsh, data.rsh, { ...ctx, existing: ctx.existing.filter(t => !gone.has(t.id)), seats: ctx.seats.filter(a => !freed.has(a.id)), repCount: diff.repCount }), diff, input }
-  }, [data, sync, existing.rows, repsCol.rows, overview.rows, seating.tables, seating.asg, seating.orphans])
+    return { ...planTenants(data.tsh, data.rsh, { ...ctx, existing: ctx.existing.filter(t => !gone.has(t.id)), seats: ctx.seats.filter(a => !freed.has(a.id)), repCount: diff.repCount }), diff, input: { ...input, keep: [...keep] }, sent }
+  }, [data, sync, keep, invs.rows, existing.rows, repsCol.rows, overview.rows, seating.tables, seating.asg, seating.orphans])
   const rows = view?.rows || null, resv = view?.resv || [], diff = view?.diff || null
-  const loading = existing.loading || repsCol.loading || overview.loading || seating.loading
+  const loading = existing.loading || repsCol.loading || overview.loading || invs.loading || seating.loading
   const syncChanges = diff ? diff.remove.length + diff.release.length + diff.repAdd.length + diff.repDelete.length : 0
-  const blocked = loading || (sync && (existing.error || repsCol.error || overview.error || !!rows?.some(r => r.state === 'error') || resv.some(r => r.state === 'error')))
+  const blocked = loading || (sync && (existing.error || repsCol.error || overview.error || invs.error || !!rows?.some(r => r.state === 'error') || resv.some(r => r.state === 'error')))
 
   const valid = rows?.filter(r => r.state === 'valid') || [], upd = rows?.filter(r => r.state === 'update') || [], todo = [...valid, ...upd], rvOk = resv.filter(r => r.state === 'valid')
   const seatsInFile = todo.reduce((n, r) => n + r.placeCount, 0), noTables = !seating.loading && !seating.tables.length && (rows?.some(r => r.table.trim()) || resv.length > 0)
@@ -116,8 +118,10 @@ export default function ImportTenants() {
             <span><b>Samakan dengan file</b>: tenant dan cadangan yang tidak ada di file dihapus, meja disesuaikan. Yang tidak berubah tidak disentuh. Pastikan file berisi <b>seluruh</b> data; nama perusahaan yang diganti dianggap tenant baru (QR baru).</span></label>
           {diff && <div className="mb-3 space-y-2">
             {blocked && !loading && <Alert tone="error">Perbaiki dulu baris yang error (atau muat ulang halaman bila data gagal dibaca) sebelum menyamakan data.</Alert>}
-            <Alert tone="warning">{diff.remove.length} tenant dihapus · {diff.release.length} penempatan dilepas/disusun ulang · {diff.repAdd.length} perwakilan ditambah · {diff.repDelete.length} perwakilan dihapus{diff.kept.length ? ` · ${diff.kept.length} tidak ada di file tetapi sudah check-in (dipertahankan)` : ''}</Alert>
-            {diff.remove.length > 0 && <details className="rounded-lg border border-rose-200 p-3 text-sm"><summary className="cursor-pointer font-medium text-rose-700">Lihat {diff.remove.length} tenant yang akan dihapus</summary><ul className="mt-2 max-h-48 overflow-auto">{diff.remove.map(t => <li key={t.id}>{t.company_name}</li>)}</ul></details>}
+            <Alert tone="warning">{diff.remove.length} tenant dihapus · {diff.release.length} penempatan dilepas/disusun ulang · {diff.repAdd.length} perwakilan ditambah · {diff.repDelete.length} perwakilan dihapus{diff.kept.length ? ` · ${diff.kept.length} tidak ada di file tetapi dipertahankan` : ''}</Alert>
+            {diff.remove.length + diff.kept.length > 0 && <details className="rounded-lg border border-rose-200 p-3 text-sm"><summary className="cursor-pointer font-medium text-rose-700">Tidak ada di file: {diff.remove.length} akan dihapus, {diff.kept.length} dipertahankan</summary>
+              <p className="mt-2 text-slate-600">Hilangkan centang pada tenant yang barcodenya sudah Anda kirim sendiri (unduh/kirim manual tidak tercatat di sistem).</p>
+              <ul className="mt-2 max-h-60 overflow-auto">{[...diff.remove, ...diff.kept].sort((a, z) => a.company_name.localeCompare(z.company_name)).map(t => { const locked = view!.sent.has(t.id) || (!keep.has(t.id) && diff.kept.some(k => k.id === t.id)); return <li key={t.id}><label className="flex gap-2 py-0.5"><input type="checkbox" disabled={locked} checked={diff.remove.some(r => r.id === t.id)} onChange={() => setKeep(old => { const n = new Set(old); if (!n.delete(t.id)) n.add(t.id); return n })} /> {t.company_name}{locked && <span className="text-slate-500">({view!.sent.has(t.id) ? 'sudah dikirim' : 'sudah check-in'})</span>}</label></li> })}</ul></details>}
           </div>}
           <div className="max-h-96 overflow-auto rounded-lg border border-slate-200"><table className="min-w-full text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="th">Baris</th><th className="th">Perusahaan</th><th className="th">Kontak</th><th className="th">Jabatan</th><th className="th">Email</th><th className="th">WhatsApp</th><th className="th">Perwakilan</th><th className="th">Meja</th><th className="th">Status</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{rows.map(r => <tr key={r.line} className={r.state === 'error' || r.state === 'duplicate' ? 'bg-slate-50 text-slate-500' : ''}><td className="td">{r.line}</td><td className="td font-medium">{r.company || '-'}</td><td className="td">{r.contact}</td><td className="td">{r.position}</td><td className="td">{r.email}</td><td className="td">{r.wa}</td><td className="td">{r.reps.join(', ')}</td><td className="td whitespace-nowrap">{r.table}</td>

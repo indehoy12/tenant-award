@@ -1,5 +1,6 @@
 // Mode "samakan dengan file": file import dianggap data terbaru. Fungsi murni, dipakai browser (pratinjau) dan server (pelaksanaan), jadi hasilnya sama.
 // Yang tidak berubah tidak disentuh (kode undangan & QR tetap). Tenant yang sudah check-in tidak pernah dihapus atau dipindahkan.
+// Tenant yang undangannya sudah dikirim, atau yang dipilih untuk dipertahankan (keep), tidak pernah dihapus.
 import { parseTableSpec } from './seatspec.ts'
 
 export interface SyncRow { company: string; table?: string; reps?: string[] }
@@ -7,12 +8,16 @@ export interface SyncTenant { id: string; company_name: string }
 export interface SyncSeat { id: string; table_no?: number; tenant_id?: string | null; kind?: string }
 export interface SyncRep { id: string; tenant_id: string; representative_name: string; attendance_status: string }
 export interface SyncInput {
-  rows: SyncRow[]; tenants: SyncTenant[]; seats: SyncSeat[]; reps: SyncRep[]; checkedIn: Set<string>
+  rows: SyncRow[]; tenants: SyncTenant[]; seats: SyncSeat[]; reps: SyncRep[]; checkedIn: Set<string>; keep: Set<string>
   hasTable: boolean                       // file punya kolom Meja
   reserve: [number, number][] | null      // [meja, jumlah cadangan]; null = file tanpa sheet Cadangan
 }
 
 const key = (s: string) => s.trim().toLowerCase()
+
+/** Undangan sudah (atau sedang) terkirim lewat sistem. */
+export const sentIds = (inv: { tenant_id: string; is_active?: boolean; email_status?: string; whatsapp_status?: string }[]) =>
+  new Set(inv.filter(i => i.is_active && [i.email_status, i.whatsapp_status].some(v => v === 'diterima' || v === 'diproses')).map(i => i.tenant_id))
 
 export function planSync(x: SyncInput) {
   const file = new Map<string, SyncRow>()
@@ -25,6 +30,7 @@ export function planSync(x: SyncInput) {
     const reps = x.reps.filter(r => r.tenant_id === t.id && r.attendance_status !== 'digantikan')
     repCount.set(t.id, reps.length)
     if (x.checkedIn.has(t.id)) { if (!row) kept.push(t); continue }
+    if (!row && x.keep.has(t.id)) { kept.push(t); continue }
     if (!row) { remove.push(t); release.push(...mine.map(s => s.id)); continue }
     // Perwakilan hanya disamakan bila kolomnya diisi (kosong = biarkan).
     let changed = false, count = reps.length

@@ -8,7 +8,7 @@ import { overviewDoc, syncTenant, type RepDoc } from '../lib/overview.mts'
 import { isEmail, isPhone, normalizePhone } from '../../shared/codes.ts'
 import { parseTableSpec } from '../../shared/seatspec.ts'
 import { sid, allocateSlots, type Slot } from '../../shared/seatcheck.ts'
-import { planSync, type SyncRow, type SyncSeat, type SyncRep } from '../../shared/syncplan.ts'
+import { planSync, sentIds, type SyncRow, type SyncSeat, type SyncRep } from '../../shared/syncplan.ts'
 
 const ID_RE = /^[0-9a-f-]{36}$/i
 const STATUS = ['terdaftar', 'hadir', 'tidak_hadir', 'digantikan']
@@ -155,6 +155,7 @@ export async function importSync(c: Caller, b: Record<string, unknown>) {
     tenants: tn.docs.filter(d => !d.data().deleted_at).map(d => ({ id: d.id, company_name: d.data().company_name as string })),
     seats: as.docs.map(d => ({ ...d.data(), id: d.id }) as SyncSeat), reps: rp.docs.map(d => ({ ...d.data(), id: d.id }) as SyncRep),
     checkedIn: new Set(at.docs.map(d => d.id)),
+    keep: new Set([...(Array.isArray(b.keep) ? b.keep.map(String) : []), ...sentIds(inv.docs.map(d => d.data() as Parameters<typeof sentIds>[0][number]))]),
   })
   const gone = new Set(plan.remove.map(t => t.id)), touched = new Set<string>(gone), release = new Set(plan.release)
   const logBase = { reason: 'Disamakan dengan file import', performed_by: c.uid, performed_by_name: c.profile.full_name, created_at: ts }
