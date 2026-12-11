@@ -11,13 +11,14 @@ export interface Slot { table: number; seat: number }
  *  taken   = id slot yang sudah terisi di database (Map/Set)
  *  claimed = id slot yang sudah dipakai baris lain pada impor yang sama (diperbarui bila lolos)
  *  Mengembalikan { slots } bila cukup, atau { slots: [], error } bila meja belum ada / kapasitas tidak cukup. */
-export function allocateSlots(tables: number[], need: number, caps: Map<number, number>, taken: { has(id: string): boolean }, claimed: Set<string>): { slots: Slot[]; error?: string } {
+export function allocateSlots(tables: number[], need: number, caps: Map<number, number>, taken: { has(id: string): boolean }, claimed: Set<string>, held: { has(id: string): boolean } = new Set<string>()): { slots: Slot[]; error?: string } {
   const slots: Slot[] = []; let free = 0
   for (const t of tables) {
     const cap = caps.get(t)
     if (cap === undefined) return { slots: [], error: `Meja ${t} belum ada. Import data meja dulu.` }
-    for (let s = 1; s <= cap; s++) {
-      const id = sid(t, s); if (taken.has(id) || claimed.has(id)) continue
+    // Tempat cadangan dihitung kosong: boleh diisi tamu, tetapi dipakai paling akhir (setelah tempat yang benar-benar kosong).
+    for (const useHeld of [false, true]) for (let s = 1; s <= cap; s++) {
+      const id = sid(t, s); if (taken.has(id) || claimed.has(id) || held.has(id) !== useHeld) continue
       free++; if (slots.length < need) slots.push({ table: t, seat: s })
     }
   }
