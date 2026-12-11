@@ -195,10 +195,10 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
   if (keys.length) for (const d of (await db.collection('tenants').where('name_key', 'in', keys).get()).docs) if (!d.data().deleted_at) have.set(d.data().name_key as string, d)
   // Meja (opsional): data meja + slot terisi yang relevan dibaca SEKALI per kelompok, lalu setiap baris diperiksa terhadapnya.
   const spec = new Map<ImpRow, { tables: number[]; error?: string }>(rows.map(r => [r, parseTableSpec(r.table)]))
-  const wantTables = [...new Set([...spec.values()].flatMap(x => x.tables))], caps = new Map<number, number>(), taken = new Map<string, FirebaseFirestore.DocumentData>(), claimed = new Set<string>()
+  const wantTables = [...new Set([...spec.values()].flatMap(x => x.tables))], caps = new Map<number, number>(), taken = new Map<string, FirebaseFirestore.DocumentData>(), claimed = new Set<string>(), held = new Set<string>()
   if (wantTables.length) {
     for (const d of (await db.collection('seating_tables').get()).docs) caps.set(d.data().number as number, d.data().capacity as number)
-    for (let i = 0; i < wantTables.length; i += 30) for (const d of (await db.collection('seating_assignments').where('table_no', 'in', wantTables.slice(i, i + 30)).get()).docs) taken.set(d.id, d.data())
+    for (let i = 0; i < wantTables.length; i += 30) for (const d of (await db.collection('seating_assignments').where('table_no', 'in', wantTables.slice(i, i + 30)).get()).docs) d.data().kind === 'reserved' ? held.add(d.id) : taken.set(d.id, d.data())
   }
   /** Menulis penempatan satu tenant: orang ke-i diberi perwakilan ke-i (bila ada), sisanya atas nama tenant. Slot internal dipilih otomatis. */
   const seat = async (tenantId: string, company: string, slots: Slot[], reps: { id: string; name: string }[]) => {
@@ -225,7 +225,7 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
       if (wantSeat) {
         const reps = await db.collection('representatives').where('tenant_id', '==', dup.id).get()
         free = reps.docs.map(d => d.data() as RepDoc).filter(x => x.attendance_status !== 'digantikan').sort((a, z) => a.created_at.localeCompare(z.created_at)).map(x => ({ id: x.id, name: x.representative_name }))
-        const al = allocateSlots(sp.tables, Math.max(1, free.length), caps, taken, claimed); if (al.error) { failed.push({ line, name: row.company_name, reason: al.error }); continue }
+        const al = allocateSlots(sp.tables, Math.max(1, free.length), caps, taken, claimed, held); if (al.error) { failed.push({ line, name: row.company_name, reason: al.error }); continue }
         slots = al.slots
       }
       if (Object.keys(patch).length) {
@@ -236,7 +236,7 @@ export async function importChunk(c: Caller, b: Record<string, unknown>, base: s
       updated++; continue
     }
     const names = repNames(r.reps); let slots: Slot[] = []
-    if (sp.tables.length) { const al = allocateSlots(sp.tables, Math.max(1, names.length), caps, taken, claimed); if (al.error) { failed.push({ line, name: row.company_name, reason: al.error }); continue }; slots = al.slots }
+    if (sp.tables.length) { const al = allocateSlots(sp.tables, Math.max(1, names.length), caps, taken, claimed, held); if (al.error) { failed.push({ line, name: row.company_name, reason: al.error }); continue }; slots = al.slots }
     made.add(key)
     const id = randomUUID(), doc = { id, ...row, name_key: key, created_at: ts, updated_at: ts, deleted_at: null }, reps: RepDoc[] = []
     await w.set(db.collection('tenants').doc(id), doc)

@@ -93,7 +93,7 @@ export default (req: Request) => guard(async () => {
     const r = d.data(); perTenant.set(r.tenant_id, (perTenant.get(r.tenant_id) || 0) + 1)
     if (r.attendance_status !== 'terdaftar') void w.update(d.ref, { attendance_status: 'terdaftar', updated_at: ts })
   }
-  for (const d of (await db.collection('overview').get()).docs) void w.update(d.ref, { checked_in: false, checked_in_at: null, checked_in_by_name: null, names_count: perTenant.get(d.id) || 0, present_count: 0, absent_count: 0, adjusted_count: 0, final_count: 0 })
+  for (const d of (await db.collection('overview').get()).docs) void w.update(d.ref, { checked_in: false, checked_in_at: null, checked_in_by_name: null, names_count: perTenant.get(d.id) || 0, present_count: 0, absent_count: 0, adjusted_count: 0, final_count: 0, souvenir_count: 0 })
   await w.close()
   await audit(c, 'reset_checkin', 'pengaturan_sistem', 'Semua data check-in direset (uji coba)', { old: { kehadiran: attC.data().count, riwayat_checkin: logC.data().count } })
   return json({ ok: true, deleted: { attendance: attC.data().count, checkin_logs: logC.data().count } })

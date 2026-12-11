@@ -79,8 +79,8 @@ export function planTenants(tsh: SheetData, rsh: SheetData[], ctx: { existing: T
   const get = (x: Record<string, string>, k: string) => pick(x, TENANT_ALIAS[k])
   const have = new Map(ctx.existing.filter(t => !t.deleted_at).map(t => [t.company_name.trim().toLowerCase(), t])), seen = new Set<string>()
   // Pemeriksaan meja memakai aturan yang sama dengan server. Tempat sisa tenant yang sudah dihapus tetap dianggap terisi sampai dibersihkan.
-  const caps = new Map(ctx.tables.map(t => [t.number, t.capacity])), taken = new Map<string, SeatDoc>(), claimed = new Set<string>(), seated = new Set<string>()
-  for (const a of ctx.seats) { taken.set(a.id, a); if (a.tenant_id) seated.add(a.tenant_id) }
+  const caps = new Map(ctx.tables.map(t => [t.number, t.capacity])), taken = new Map<string, SeatDoc>(), claimed = new Set<string>(), seated = new Set<string>(), held = new Set<string>()
+  for (const a of ctx.seats) { if (a.kind === 'reserved') held.add(a.id); else taken.set(a.id, a); if (a.tenant_id) seated.add(a.tenant_id) }
   const rows: Parsed[] = []
   tsh.rows.forEach((x, i) => {
     const company = get(x, 'company'); if (!company && !Object.values(x).some(v => String(v).trim())) return
@@ -98,12 +98,12 @@ export function planTenants(tsh: SheetData, rsh: SheetData[], ctx: { existing: T
       if (t) {   // sudah ada di sistem: perbarui hanya bila file membawa kontak baru / berbeda (nilai kosong tidak menimpa) atau meja untuk tenant yang belum punya meja
         const ch = [p.contact && p.contact !== (t.contact_name || '') && 'penerima', p.position && p.position !== (t.position || '') && 'jabatan', p.email && p.email !== (t.company_email || '') && 'email', p.wa && p.wa !== (t.whatsapp_number || '') && 'WhatsApp', p.address && p.address !== (t.company_address || '') && 'alamat', p.notes && p.notes !== (t.notes || '') && 'catatan'].filter(Boolean)
         const wantSeat = sp.tables.length > 0 && !seated.has(t.id), need = Math.max(1, ctx.repCount?.get(t.id) ?? p.reps.length)
-        const al = wantSeat ? allocateSlots(sp.tables, need, caps, taken, claimed) : null
+        const al = wantSeat ? allocateSlots(sp.tables, need, caps, taken, claimed, held) : null
         if (al?.error) { p.state = 'error'; p.reason = al.error }
         else if (ch.length || wantSeat) { p.state = 'update'; p.placeCount = wantSeat ? need : 0; p.reason = [ch.length && `Perbarui ${ch.join(', ')}`, wantSeat && `tempatkan di Meja ${sp.tables.join(', ')}`].filter(Boolean).join(' + ') }
         else { p.state = 'duplicate'; p.reason = sp.tables.length ? 'Sudah ada dan sudah punya meja' : 'Sudah ada, tidak ada perubahan' }
       } else if (sp.tables.length) {
-        const need = Math.max(1, p.reps.length), al = allocateSlots(sp.tables, need, caps, taken, claimed)
+        const need = Math.max(1, p.reps.length), al = allocateSlots(sp.tables, need, caps, taken, claimed, held)
         if (al.error) { p.state = 'error'; p.reason = al.error } else p.placeCount = need
       }
     }
@@ -122,7 +122,7 @@ export function planTenants(tsh: SheetData, rsh: SheetData[], ctx: { existing: T
   for (const [table, { line, n }] of byTable) {
     const had = ctx.seats.filter(a => a.kind === 'reserved' && a.table_no === table).length, add = n - had
     if (add <= 0) { resv.push({ line, table, count: n, state: 'skip', reason: `Sudah ada ${had} cadangan` }); continue }
-    const al = allocateSlots([table], add, caps, taken, claimed)
+    const al = allocateSlots([table], add, caps, { has: (id: string) => taken.has(id) || held.has(id) }, claimed)
     resv.push({ line, table, count: n, state: al.error ? 'error' : 'valid', reason: al.error || `Siap (+${add} cadangan)` })
   }
   return { rows, resv }

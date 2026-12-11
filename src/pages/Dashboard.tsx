@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, Mail, MailX, UserCheck, UserX, Users, CalendarDays, Clock, MapPin } from 'lucide-react'
+import { Building2, Mail, MailX, UserCheck, UserX, Users, CalendarDays, Clock, MapPin, Gift } from 'lucide-react'
 import { useOverview, useStats } from '../lib/data'
 import { useEvent } from '../lib/event'
 import { fmtDate, hhmm, num } from '../lib/utils'
@@ -59,16 +59,18 @@ export default function Dashboard() {
         {cd && <div className="rounded-lg bg-white/10 px-5 py-2 text-center"><div className="gold-text font-display text-2xl">{cd}</div><div className="text-xs text-brand-100">acara</div></div>}
       </div>}
 
-      <Group title="Persiapan undangan" cols="lg:grid-cols-3">
+      <Group title="Persiapan undangan" cols="lg:grid-cols-4">
         <StatCard label="Total tenant" value={v(s?.total_tenants)} icon={<Building2 size={20} />} />
+        <StatCard label="Total orang perwakilan" value={ov.data ? num(ov.data.reduce((n, r) => n + (r.names_count || 0), 0)) : <Skeleton className="mt-1 h-7 w-16" />} icon={<Users size={20} />} />
         <StatCard label="Undangan dibuat" value={v(s?.invitations_created)} icon={<Mail size={20} />} tone="blue" />
         <StatCard label="Belum punya undangan" value={v(s?.tenants_without_invitation)} icon={<MailX size={20} />} tone="amber" />
       </Group>
 
-      <Group title="Kehadiran" cols="lg:grid-cols-3">
+      <Group title="Kehadiran" cols="lg:grid-cols-4">
         <StatCard label="Tenant sudah hadir" value={v(s?.tenants_present)} icon={<UserCheck size={20} />} tone="green" />
         <StatCard label="Tenant belum hadir" value={v(s?.tenants_absent)} icon={<UserX size={20} />} tone="amber" />
         <StatCard label="Orang hadir" value={v(s?.representatives_present)} icon={<Users size={20} />} />
+        <StatCard label="Souvenir diterima" value={ov.data ? num(ov.data.reduce((n, r) => n + (r.souvenir_count || 0), 0)) : <Skeleton className="mt-1 h-7 w-16" />} icon={<Gift size={20} />} tone="blue" />
       </Group>
 
       {s && <div className="card mt-5 grid gap-5 p-4">

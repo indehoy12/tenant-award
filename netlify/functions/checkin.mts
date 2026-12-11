@@ -15,7 +15,7 @@ export default (req: Request) => guard(async () => {
   if (req.method !== 'POST') return json({ error: 'Metode tidak didukung.' }, 405)
   const cfg = configError(); if (cfg) return cfg
   const c = await requireCaller(req, ['superadmin', 'admin', 'petugas']); if (isResponse(c)) return c
-  const body = await req.json().catch(() => ({})) as { action?: string; input?: string; tenant_id?: string; reps?: Rep[]; adjust?: number; reason?: string }
+  const body = await req.json().catch(() => ({})) as { action?: string; input?: string; tenant_id?: string; reps?: Rep[]; adjust?: number; reason?: string; souvenir?: number }
   if (body.action === 'ping') return json({ ok: true })   // pemanasan fungsi dari halaman scan
   if (body.action === 'lookup') return lookup(c, body)
   if (body.action === 'scan_log') return scanLog(c, body)
@@ -60,10 +60,10 @@ async function lookup(c: Caller, body: { input?: string; tenant_id?: string }) {
   } else await heal
   // QR yang sudah dipakai check-in tidak boleh discan lagi (pemindaian dicatat di atas sebagai scan_ulang). Koreksi data lewat menu Data Kehadiran (lookup per tenant_id).
   if (att && viaScan) return json({ status: 'already', company_name: t.company_name, tenant: { id: inv.tenant_id, company_name: t.company_name, contact_name: t.contact_name ?? null },
-    attendance: { checked_in_at: att.checked_in_at, checked_in_by_name: att.checked_in_by_name, representative_count: att.representative_count, adjusted: att.adjusted_representative_count } })
+    attendance: { checked_in_at: att.checked_in_at, checked_in_by_name: att.checked_in_by_name, representative_count: att.representative_count, adjusted: att.adjusted_representative_count, souvenir: att.souvenir_count ?? 0 } })
   return json({
     status: 'ok', tenant: { id: inv.tenant_id, company_name: t.company_name, contact_name: t.contact_name ?? null }, invitation: { id: inv.id, code: inv.invitation_code },
-    attendance: att ? { checked_in_at: att.checked_in_at, checked_in_by_name: att.checked_in_by_name, representative_count: att.representative_count, adjusted: att.adjusted_representative_count } : null,
+    attendance: att ? { checked_in_at: att.checked_in_at, checked_in_by_name: att.checked_in_by_name, representative_count: att.representative_count, adjusted: att.adjusted_representative_count, souvenir: att.souvenir_count ?? 0 } : null,
     reps: reps.map(r => ({ id: r.id, name: r.representative_name, status: r.attendance_status })),
   })
 }
@@ -87,7 +87,7 @@ async function scanLog(c: Caller, body: { kind?: string; tenant_id?: string; len
   return json({ error: 'Jenis catatan scan tidak dikenal.' }, 400)
 }
 
-async function save(c: Caller, body: { tenant_id?: string; reps?: Rep[]; adjust?: number; reason?: string }) {
+async function save(c: Caller, body: { tenant_id?: string; reps?: Rep[]; adjust?: number; reason?: string; souvenir?: number }) {
   const tenantId = body.tenant_id || ''
   if (!ID_RE.test(tenantId)) return json({ error: 'Tenant tidak valid.' }, 400)
   const reps = (Array.isArray(body.reps) ? body.reps : []).slice(0, 100).map(r => ({ id: r.id || null, cid: ID_RE.test(String(r.cid || '')) ? String(r.cid) : null, name: String(r.name || '').trim().slice(0, 150), status: String(r.status || 'hadir') }))
@@ -95,6 +95,9 @@ async function save(c: Caller, body: { tenant_id?: string; reps?: Rep[]; adjust?
   if (reps.some(r => !STATUS.includes(r.status))) return json({ error: 'Status perwakilan tidak valid.' }, 400)
   const adjust = Math.floor(Number(body.adjust ?? 0))
   if (!Number.isFinite(adjust) || adjust < 0 || adjust > 1000) return json({ error: 'Jumlah penyesuaian harus berupa angka 0 atau lebih.' }, 400)
+  // Jumlah souvenir yang diterima (0 = tidak mengambil). Tidak dikirim = nilai lama dipertahankan. Anjuran maks. 2, tetapi boleh lebih.
+  const souvenir = body.souvenir === undefined ? null : Math.floor(Number(body.souvenir))
+  if (souvenir !== null && (!Number.isFinite(souvenir) || souvenir < 0 || souvenir > 100)) return json({ error: 'Jumlah souvenir harus angka 0 sampai 100.' }, 400)
   const reason = String(body.reason || '').trim().slice(0, 500) || null
   const db = c.db, name = c.profile.full_name
 
@@ -121,6 +124,7 @@ async function save(c: Caller, body: { tenant_id?: string; reps?: Rep[]; adjust?
 
     const created = !attS.exists, old = attS.data() as AttDoc | undefined, ts = nowIso()
     const oldFinal = old ? old.representative_count + old.adjusted_representative_count : 0, oldAdj = old?.adjusted_representative_count ?? 0
+    const oldSouvenir = old?.souvenir_count ?? 0, newSouvenir = souvenir ?? oldSouvenir
     const keep = new Set(rs.map(r => r.id || r.cid).filter((x): x is string => !!x))
     const logs: Record<string, unknown>[] = [], finalReps: { attendance_status: string }[] = []
     const repLog = (activity_type: string, p: Record<string, unknown>) => logs.push({ tenant_id: tenantId, activity_type, old_name: null, new_name: null, old_status: null, new_status: null, reason, performed_by: c.uid, performed_by_name: name, created_at: ts, ...p })
@@ -149,16 +153,16 @@ async function save(c: Caller, body: { tenant_id?: string; reps?: Rep[]; adjust?
     // --- semua penulisan
     for (const l of logs) tx.set(db.collection('rep_logs').doc(), l)
     const att: AttDoc = created
-      ? { id: tenantId, tenant_id: tenantId, invitation_id: inv.id, representative_count: hadir, adjusted_representative_count: adjust, checked_in_at: ts, checked_in_by: c.uid, checked_in_by_name: name, created_at: ts, updated_at: ts }
-      : { ...old!, representative_count: hadir, adjusted_representative_count: adjust, updated_at: ts }
+      ? { id: tenantId, tenant_id: tenantId, invitation_id: inv.id, representative_count: hadir, adjusted_representative_count: adjust, souvenir_count: newSouvenir, checked_in_at: ts, checked_in_by: c.uid, checked_in_by_name: name, created_at: ts, updated_at: ts }
+      : { ...old!, representative_count: hadir, adjusted_representative_count: adjust, souvenir_count: newSouvenir, updated_at: ts }
     tx.set(attRef, att)
     tx.set(db.collection('overview').doc(tenantId), overviewDoc(tenantId, t as { company_name: string; contact_name?: string | null }, invCode, att, finalReps, scanHash(inv.id, Number(inv.data().token_version) || 1)))
     const ckl = (activity_type: string, old_count: number) => tx.set(db.collection('checkin_logs').doc(), { attendance_id: tenantId, tenant_id: tenantId, company_name: t.company_name, invitation_code: invCode, activity_type, old_count, new_count: newFinal, reason, performed_by: c.uid, performed_by_name: name, created_at: ts })
     if (created) ckl('check_in', 0)
-    else if (changes > 0 || oldFinal !== newFinal) ckl(oldAdj !== adjust && changes === 0 ? 'penyesuaian_jumlah' : 'perubahan', oldFinal)
-    if (created || changes > 0 || oldFinal !== newFinal) {
+    else if (changes > 0 || oldFinal !== newFinal || oldSouvenir !== newSouvenir) ckl(oldAdj !== adjust && changes === 0 ? 'penyesuaian_jumlah' : 'perubahan', oldFinal)
+    if (created || changes > 0 || oldFinal !== newFinal || oldSouvenir !== newSouvenir) {
       tx.set(db.collection('activity_logs').doc(), auditData({ db, profile: c.profile, ip: c.ip, ua: c.ua }, created ? 'check-in' : 'ubah check-in', 'registrasi', created ? 'Check-in tenant' : 'Perubahan data check-in tenant', {
-        old: created ? null : { tenant_id: tenantId, jumlah_akhir: oldFinal, penyesuaian: oldAdj }, new: { tenant_id: tenantId, jumlah_akhir: newFinal, penyesuaian: adjust, jumlah_nama_hadir: hadir }, reason: reason ?? undefined }))
+        old: created ? null : { tenant_id: tenantId, jumlah_akhir: oldFinal, penyesuaian: oldAdj, souvenir: oldSouvenir }, new: { tenant_id: tenantId, jumlah_akhir: newFinal, penyesuaian: adjust, jumlah_nama_hadir: hadir, souvenir: newSouvenir }, reason: reason ?? undefined }))
     }
     return { created, attendance_id: tenantId, representative_count: hadir, adjusted: adjust, final: newFinal }
   })

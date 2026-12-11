@@ -27,6 +27,7 @@ export default function Attendance() {
     { key: 'p', header: 'Hadir', sort: r => r.present_count, render: r => r.present_count },
     { key: 'a', header: 'Penyesuaian', sort: r => r.adjusted_count, render: r => r.adjusted_count },
     { key: 'f', header: 'Total', sort: r => r.final_count, render: r => <b>{r.final_count}</b> },
+    { key: 'sv', header: 'Souvenir', sort: r => r.souvenir_count ?? 0, render: r => r.checked_in ? r.souvenir_count ?? 0 : '-' },
     { key: 't', header: 'Waktu check-in', sort: r => r.checked_in_at, render: r => <div className="text-xs"><div>{fmtDateTime(r.checked_in_at)}</div><div className="text-slate-500">{r.checked_in_by_name || ''}</div></div> },
   ]
   return <>

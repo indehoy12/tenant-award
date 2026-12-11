@@ -13,7 +13,7 @@ const newKey = () => `n${++seq}`
 /** id untuk nama baru dibuat di browser: bila simpan terulang (jaringan putus lalu dicoba lagi), server mengenalinya dan tidak membuat nama ganda. */
 const newCid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : undefined)
 
-export interface SavePayload { action: 'save'; tenant_id: string; adjust: number; reason: string; reps: { id: string | null; cid: string | null; name: string; status: RepStatus }[] }
+export interface SavePayload { action: 'save'; tenant_id: string; adjust: number; souvenir: number; reason: string; reps: { id: string | null; cid: string | null; name: string; status: RepStatus }[] }
 
 /** Data panel check-in satu tenant. Dibaca langsung dari Firestore (cepat, tanpa cold start); bila gagal, memakai fungsi server seperti sebelumnya. */
 export async function lookupTenant(tenant_id: string, known?: OvRow | null, cache?: ScanCache | null): Promise<LookupResult> {
@@ -35,11 +35,13 @@ export function CheckinDialog({ data, onClose, onSaved, onSubmit }: {
   const initial = useMemo<RepRow[]>(() => (data.reps || []).map(r => ({ key: r.id, id: r.id, name: r.name, status: !already && r.status === 'terdaftar' ? 'hadir' : r.status })), [data, already])
   const initAdj = data.attendance?.adjusted ?? 0
   const [rows, setRows] = useState<RepRow[]>(initial), [adj, setAdj] = useState(initAdj), [reason, setReason] = useState(''), [err, setErr] = useState(''), [saving, setSaving] = useState(false)
+  const initSouvenir = data.attendance?.souvenir ?? 0
+  const [souvenir, setSouvenir] = useState(initSouvenir)
   const lastAdded = useRef<string | null>(null)
 
   const hadir = rows.filter(r => r.status === 'hadir').length, final = hadir + adj
   const removed = initial.filter(i => !rows.some(r => r.id === i.id))
-  const dirty = adj !== initAdj || removed.length > 0 || rows.length !== initial.length || rows.some(r => { const o = initial.find(i => i.id === r.id); return !o || o.name !== r.name.trim() || o.status !== r.status })
+  const dirty = souvenir !== initSouvenir || adj !== initAdj || removed.length > 0 || rows.length !== initial.length || rows.some(r => { const o = initial.find(i => i.id === r.id); return !o || o.name !== r.name.trim() || o.status !== r.status })
 
   const upd = (key: string, p: Partial<RepRow>) => setRows(rs => rs.map(r => r.key === key ? { ...r, ...p } : r))
   const add = (status: RepStatus = 'hadir', after?: string) => { const k = newKey(); lastAdded.current = k; setRows(rs => { const n = { key: k, cid: newCid(), name: '', status }; if (!after) return [...rs, n]; const i = rs.findIndex(r => r.key === after); return [...rs.slice(0, i + 1), n, ...rs.slice(i + 1)] }) }
@@ -54,7 +56,7 @@ export function CheckinDialog({ data, onClose, onSaved, onSubmit }: {
     const active = rows.filter(r => r.status !== 'digantikan').map(r => r.name.trim().toLowerCase())
     if (new Set(active).size !== active.length) return bad('Ada nama perwakilan yang sama. Periksa kembali daftar.')
     if (!already && final < 1) return bad('Tandai minimal satu perwakilan hadir, atau isi penyesuaian jumlah bila nama belum lengkap.')
-    const payload: SavePayload = { action: 'save', tenant_id: tenant.id, adjust: adj, reason: reason.trim(), reps: rows.map(r => ({ id: r.id || null, cid: r.id ? null : r.cid || null, name: r.name.trim(), status: r.status })) }
+    const payload: SavePayload = { action: 'save', tenant_id: tenant.id, adjust: adj, souvenir, reason: reason.trim(), reps: rows.map(r => ({ id: r.id || null, cid: r.id ? null : r.cid || null, name: r.name.trim(), status: r.status })) }
     if (onSubmit) { onSubmit(payload, { already, company: tenant.company_name }); return }
     setSaving(true)
     try {
@@ -91,6 +93,14 @@ export function CheckinDialog({ data, onClose, onSaved, onSubmit }: {
           <div className="mt-3 grid grid-cols-3 gap-2 text-center text-sm"><div className="rounded-lg bg-white p-2"><div className="text-lg font-semibold">{hadir}</div><div className="text-xs text-slate-500">Nama hadir</div></div>
             <div className="rounded-lg bg-white p-2"><div className="text-lg font-semibold">+{adj}</div><div className="text-xs text-slate-500">Penyesuaian</div></div>
             <div className="rounded-lg bg-brand-600 p-2 text-white"><div className="text-lg font-semibold">{final}</div><div className="text-xs text-brand-100">Total tercatat</div></div></div>
+        </div>
+
+        <div className="rounded-lg border border-gold-400 bg-gold-100/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><div className="text-sm font-semibold">Souvenir diterima</div><div className="text-xs text-slate-500">Anjuran maksimal 2 per tenant. Pilih “Tidak ambil” bila tidak mengambil.</div></div>
+            <div className="flex flex-wrap items-center gap-1">{[0, 1, 2].map(n => <button key={n} type="button" aria-pressed={souvenir === n} className={`btn btn-sm ${souvenir === n ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setSouvenir(n)}>{n || 'Tidak ambil'}</button>)}
+              <button type="button" className={`btn btn-sm ${souvenir > 2 ? 'btn-primary' : 'btn-secondary'}`} aria-label="Tambah souvenir" onClick={() => setSouvenir(s => Math.min(100, Math.max(3, s + 1)))}>{souvenir > 2 ? `${souvenir} (+)` : <Plus size={14} />}</button></div></div>
+          {souvenir > 2 && <p className="mt-2 text-xs font-medium text-amber-700">Melebihi anjuran 2 souvenir. Tetap bisa disimpan.</p>}
         </div>
 
         {dirty && <div><label className="label" htmlFor="rsn">Alasan perubahan <span className="font-normal text-slate-400">(opsional)</span></label>

@@ -32,7 +32,7 @@ export interface TenantRow extends Tenant {
 
 export interface AttendanceOverview {
   tenant_id: string; company_name: string; contact_name: string | null; invitation_code: string | null; checked_in: boolean; checked_in_at: string | null
-  checked_in_by_name: string | null; names_count: number; present_count: number; absent_count: number; adjusted_count: number; final_count: number
+  checked_in_by_name: string | null; names_count: number; present_count: number; absent_count: number; adjusted_count: number; final_count: number; souvenir_count?: number
 }
 export interface CheckinHistoryRow {
   id: string; created_at: string; tenant_id: string; company_name: string; invitation_code: string | null; activity_type: string
@@ -58,6 +58,6 @@ export interface LookupResult {
   company_name?: string | null
   tenant?: { id: string; company_name: string; contact_name: string | null }
   invitation?: { id: string; code: string }
-  attendance?: { checked_in_at: string; checked_in_by_name: string | null; representative_count: number; adjusted: number } | null
+  attendance?: { checked_in_at: string; checked_in_by_name: string | null; representative_count: number; adjusted: number; souvenir?: number } | null
   reps?: { id: string; name: string; status: RepStatus }[]
 }

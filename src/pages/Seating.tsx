@@ -120,11 +120,12 @@ function Denah({ s, admin }: { s: S; admin: boolean }) {
 function TableModal({ s, no, admin, onClose }: { s: S; no: number; admin: boolean; onClose: () => void }) {
   const ui = useUI(), t = s.tables.find(x => x.number === no), arrived = useArrived(), [add, setAdd] = useState(false), [mv, setMv] = useState<SeatAsg | null>(null)
   if (!t) return null
-  const list = [...(s.by.get(no)?.values() || [])].sort((a, b) => a.seat_no - b.seat_no), free = Math.max(0, t.capacity - list.length)
+  const people = [...(s.by.get(no)?.values() || [])], held = s.asg.filter(a => a.table_no === no && a.kind === 'reserved')
+  const list = [...people, ...held].sort((a, b) => a.seat_no - b.seat_no), free = Math.max(0, t.capacity - people.length)
   const clear = async (a: SeatAsg) => { if (await ui.confirm({ title: 'Keluarkan dari meja?', danger: true, okLabel: 'Keluarkan', text: <><b>{a.label || a.company_name || 'Tempat cadangan'}</b> dikeluarkan dari Meja {no}.</> })) await ui.run(() => seatFn({ action: 'unassign', seat_id: a.id }), { loading: 'Menyimpan…', success: 'Dikeluarkan dari meja' }) }
   return <Modal size="lg" title={<span className="flex flex-wrap items-center gap-2">Meja {t.number}{t.label && <span className="font-normal text-slate-500">· {t.label}</span>}{t.category && <Badge tone="indigo">{t.category}</Badge>}</span>} onClose={onClose}>
     {t.host && <p className="mb-1 text-sm text-slate-600">Host: <b>{t.host}</b></p>}
-    <p className="mb-3 text-sm text-slate-600">{list.length} dari {t.capacity} orang · {free} tempat kosong</p>
+    <p className="mb-3 text-sm text-slate-600">{people.length} dari {t.capacity} orang · {free} tempat kosong{held.length ? ` (${held.length} ditandai cadangan)` : ''}</p>
     {list.length ? <ul className="grid gap-2 sm:grid-cols-2">{list.map(a => <li key={a.id} className={cn('flex items-center gap-3 rounded-lg border p-2.5', a.kind === 'reserved' ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white')}>
       <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{a.kind === 'reserved' ? 'Tempat cadangan' : a.label || a.company_name}</div>{a.kind === 'assigned' && a.label && <div className="truncate text-xs text-slate-500">{a.company_name}</div>}</div>
       {arrived(a) && <Badge tone="green">Hadir</Badge>}

@@ -31,9 +31,10 @@ export function useSeating() {
       if (alive && s0.kind === 'assigned' && (!s0.tenant_id || !alive.has(s0.tenant_id))) { orphans.push(s0); continue }
       asg.push(names && s0.representative_id ? { ...s0, label: names.get(s0.representative_id) ?? null } : s0)
     }
-    asg.forEach(s => { if (!by.has(s.table_no)) by.set(s.table_no, new Map()); by.get(s.table_no)!.set(s.seat_no, s); if (s.tenant_id) tenant.set(s.tenant_id, [...(tenant.get(s.tenant_id) || []), s]) })
+    asg.forEach(s => { if (s.kind === 'reserved') return   // cadangan = belum ada orangnya, tidak dihitung terisi
+      if (!by.has(s.table_no)) by.set(s.table_no, new Map()); by.get(s.table_no)!.set(s.seat_no, s); if (s.tenant_id) tenant.set(s.tenant_id, [...(tenant.get(s.tenant_id) || []), s]) })
     const seats = tables.reduce((n, x) => n + x.capacity, 0), reserved = asg.filter(s => s.kind === 'reserved').length, used = asg.length - reserved
-    return { loading, error, tables, asg, by, tenant, orphans, stats: { tables: tables.length, seats, used, reserved, free: Math.max(0, seats - used - reserved) } }
+    return { loading, error, tables, asg, by, tenant, orphans, stats: { tables: tables.length, seats, used, reserved, free: Math.max(0, seats - used) } }
   }, [t.rows, a.rows, ov.rows, ov.loading, ov.error, rp.rows, rp.loading, rp.error, loading, error])
 }
 

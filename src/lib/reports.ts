@@ -15,7 +15,7 @@ export interface Report {
 }
 export const REPORTS: { id: ReportId; title: string; desc: string; sheet: string }[] = [
   { id: 'ringkasan', sheet: 'Ringkasan Acara', title: 'Ringkasan Acara', desc: 'Informasi acara, total tenant, undangan, kehadiran, dan persentase.' },
-  { id: 'tenant', sheet: 'Data Tenant', title: 'Data Seluruh Tenant', desc: 'Seluruh tenant beserta kontak, kode undangan, status undangan dan kehadiran.' },
+  { id: 'tenant', sheet: 'Data Tenant', title: 'Data Seluruh Tenant', desc: 'Seluruh tenant beserta kontak, nama perwakilan, kode undangan, status undangan dan kehadiran.' },
   { id: 'kehadiran', sheet: 'Detail Kehadiran', title: 'Detail Kehadiran Tenant', desc: 'Nama perwakilan dan statusnya, jumlah nama/penyesuaian/akhir, waktu check-in, petugas.' },
   { id: 'riwayat', sheet: 'Riwayat Check-in', title: 'Riwayat Check-in', desc: 'Seluruh perubahan check-in dan nama perwakilan (sebelum → sesudah, alasan, petugas).' },
   { id: 'rekap', sheet: 'Rekap Perwakilan', title: 'Rekap Jumlah Perwakilan', desc: 'Jumlah nama, hadir, tidak hadir, penyesuaian, dan jumlah akhir per tenant.' },
@@ -23,7 +23,7 @@ export const REPORTS: { id: ReportId; title: string; desc: string; sheet: string
 
 interface TRow { id: string; company_name: string; contact_name: string | null; position?: string | null; company_email: string | null; whatsapp_number: string | null; deleted_at: string | null
   invitations: Pick<Invitation, 'id' | 'invitation_code' | 'email_status' | 'whatsapp_status' | 'is_active'>[]
-  attendance: { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number } | { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number }[] | null
+  attendance: { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number; souvenir_count?: number } | { checked_in_at: string; checked_in_by: string | null; representative_count: number; adjusted_representative_count: number; souvenir_count?: number }[] | null
   tenant_representatives: { id: string; representative_name: string; attendance_status: RepStatus; created_at: string }[] }
 interface CLog { id: string; tenant_id: string; activity_type: string; old_count: number | null; new_count: number | null; reason: string | null; performed_by: string | null; created_at: string }
 interface RLog { id: string; tenant_id: string; activity_type: string; old_name: string | null; new_name: string | null; old_status: string | null; new_status: string | null; reason: string | null; performed_by: string | null; created_at: string }
@@ -52,6 +52,7 @@ const counts = (t: TRow) => {
   const rs = names(t), a = att(t), hadir = rs.filter(r => r.attendance_status === 'hadir').length
   return { nama: rs.filter(r => r.attendance_status !== 'digantikan').length, hadir, absen: rs.filter(r => r.attendance_status === 'tidak_hadir').length, adj: a?.adjusted_representative_count ?? 0, akhir: a ? a.representative_count + a.adjusted_representative_count : 0 }
 }
+const souvenirs = (t: TRow) => att(t)?.souvenir_count ?? 0
 const invStatus = (t: TRow) => { const i = inv(t); return i ? `Email: ${SEND[i.email_status][0]}; WhatsApp: ${SEND[i.whatsapp_status][1]}` : 'Undangan belum dibuat' }
 const eventTime = (e: EventSettings | null) => e?.start_time ? `Waktu acara ${hhmm(e.start_time)}${e.end_time ? ' – ' + hhmm(e.end_time) : ''} WIB` : '-'
 
@@ -66,24 +67,26 @@ export function buildReport(id: ReportId, c: ReportContext): Report {
     const kv: [string, Cell][] = [
       ['Nama acara', [e?.event_name, e?.subtitle].filter(Boolean).join(' · ') || '-'], ['Deskripsi', e?.description || '-'], ['Tanggal acara', fmtDate(e?.event_date)], ['Waktu', eventTime(e)], ['Lokasi', e?.venue_name || '-'], ['Alamat lokasi', e?.venue_address || '-'],
       ['Total tenant', T.length], ['Total undangan dibuat', T.filter(inv).length], ['Undangan terkirim (diterima penyedia/API)', sent], ['Total tenant hadir', hadirT.length], ['Total tenant belum hadir', T.length - hadirT.length],
-      ['Total perwakilan hadir (termasuk penyesuaian)', reps], ['Persentase kehadiran (%)', T.length ? Math.round(hadirT.length * 1000 / T.length) / 10 : 0], ['Waktu pembuatan laporan', c.generatedAt],
+      ['Total perwakilan hadir (termasuk penyesuaian)', reps], ['Total souvenir diterima', hadirT.reduce((s, t) => s + souvenirs(t), 0)], ['Tenant yang menerima souvenir', hadirT.filter(t => souvenirs(t) > 0).length],
+      ['Persentase kehadiran (%)', T.length ? Math.round(hadirT.length * 1000 / T.length) / 10 : 0], ['Waktu pembuatan laporan', c.generatedAt],
     ]
     return { id, title: 'Ringkasan Acara', sheet: 'Ringkasan Acara', file: 'ringkasan-acara', landscape: false, kind: 'kv',
       columns: [{ header: 'Keterangan', key: 'k', width: 46 }, { header: 'Nilai', key: 'v', width: 52, align: 'left' }], rows: kv.map(([k, v]) => ({ k, v })) }
   }
   if (id === 'tenant') return { id, title: 'Data Seluruh Tenant', sheet: 'Data Tenant', file: 'data-tenant', landscape: true, kind: 'table',
-    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'ID Tenant', key: 'id', width: 38 }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama Penerima', key: 'contact', width: 24 }, { header: 'Jabatan', key: 'position', width: 24 },
-      { header: 'Email Perusahaan', key: 'email', width: 30 }, { header: 'Nomor WhatsApp', key: 'wa', width: 17 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Meja', key: 'seat', width: 16 }, ...(c.links ? [{ header: 'Tautan Undangan', key: 'link', width: 20, type: 'link' as const }] : []), { header: 'Status Undangan', key: 'inv', width: 46 }, { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' as const }],
-    rows: [...T].sort((a, b) => tableNo(c, a) - tableNo(c, b) || a.company_name.localeCompare(b.company_name, 'id', { numeric: true })).map((t, i) => ({ no: i + 1, id: t.id, company: t.company_name, contact: t.contact_name || '', position: t.position || '', email: t.company_email || '', wa: t.whatsapp_number || '', code: inv(t)?.invitation_code || '', seat: c.seats?.get(t.id) || '', link: c.links?.get(t.id) || '', inv: invStatus(t), att: att(t) ? 'Hadir' : 'Belum hadir' })) }
-  if (id === 'kehadiran') return { id, title: 'Detail Kehadiran Tenant', sheet: 'Detail Kehadiran', file: 'detail-kehadiran', landscape: true, kind: 'table', totals: ['nama', 'adj', 'akhir'],
+    columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'ID Tenant', key: 'id', width: 38 }, { header: 'Nama Perusahaan', key: 'company', width: 34 }, { header: 'Nama Penerima', key: 'contact', width: 24 }, { header: 'Jabatan', key: 'position', width: 24 }, { header: 'Nama Perwakilan', key: 'reps', width: 34 },
+      { header: 'Email Perusahaan', key: 'email', width: 30 }, { header: 'Nomor WhatsApp', key: 'wa', width: 17 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Meja', key: 'seat', width: 16 }, ...(c.links ? [{ header: 'Tautan Undangan', key: 'link', width: 20, type: 'link' as const }] : []), { header: 'Status Undangan', key: 'inv', width: 46 }, { header: 'Status Kehadiran', key: 'att', width: 16, align: 'center' as const }, { header: 'Souvenir', key: 'sv', width: 11, type: 'int' as const, align: 'center' as const }],
+    rows: [...T].sort((a, b) => tableNo(c, a) - tableNo(c, b) || a.company_name.localeCompare(b.company_name, 'id', { numeric: true })).map((t, i) => ({ no: i + 1, id: t.id, company: t.company_name, contact: t.contact_name || '', position: t.position || '', reps: names(t).filter(r => r.attendance_status !== 'digantikan').map(r => r.representative_name).join('\n'), email: t.company_email || '', wa: t.whatsapp_number || '', code: inv(t)?.invitation_code || '', seat: c.seats?.get(t.id) || '', link: c.links?.get(t.id) || '', inv: invStatus(t), att: att(t) ? 'Hadir' : 'Belum hadir', sv: souvenirs(t) })) }
+  if (id === 'kehadiran') return { id, title: 'Detail Kehadiran Tenant', sheet: 'Detail Kehadiran', file: 'detail-kehadiran', landscape: true, kind: 'table', totals: ['nama', 'adj', 'akhir', 'sv'],
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 32 }, { header: 'Kode Undangan', key: 'code', width: 16 }, { header: 'Nama Perwakilan', key: 'names', width: 34 }, { header: 'Status Perwakilan', key: 'status', width: 18 },
       { header: 'Jumlah Nama', key: 'nama', width: 12, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' },
+      { header: 'Souvenir', key: 'sv', width: 11, type: 'int', align: 'center' },
       { header: 'Waktu Check-in', key: 'time', width: 18, type: 'datetime', align: 'center' }, { header: 'Petugas Registrasi', key: 'by', width: 22 }],
-    rows: T.filter(att).sort((a, b) => checkinAt(a).localeCompare(checkinAt(b))).map((t, i) => { const k = counts(t), a = att(t)!, ns = names(t); return { no: i + 1, company: t.company_name, code: inv(t)?.invitation_code || '', names: ns.map(r => r.representative_name).join('\n'), status: ns.map(r => REP_LABEL[r.attendance_status]).join('\n'), nama: k.nama, adj: k.adj, akhir: k.akhir, time: new Date(a.checked_in_at), by: (a.checked_in_by && c.people.get(a.checked_in_by)) || '' } }) }
-  if (id === 'rekap') return { id, title: 'Rekap Jumlah Perwakilan', sheet: 'Rekap Perwakilan', file: 'rekap-perwakilan', landscape: true, kind: 'table', totals: ['nama', 'hadir', 'absen', 'adj', 'akhir'],
+    rows: T.filter(att).sort((a, b) => checkinAt(a).localeCompare(checkinAt(b))).map((t, i) => { const k = counts(t), a = att(t)!, ns = names(t); return { no: i + 1, company: t.company_name, code: inv(t)?.invitation_code || '', names: ns.map(r => r.representative_name).join('\n'), status: ns.map(r => REP_LABEL[r.attendance_status]).join('\n'), nama: k.nama, adj: k.adj, akhir: k.akhir, sv: souvenirs(t), time: new Date(a.checked_in_at), by: (a.checked_in_by && c.people.get(a.checked_in_by)) || '' } }) }
+  if (id === 'rekap') return { id, title: 'Rekap Jumlah Perwakilan', sheet: 'Rekap Perwakilan', file: 'rekap-perwakilan', landscape: true, kind: 'table', totals: ['nama', 'hadir', 'absen', 'adj', 'akhir', 'sv'],
     columns: [{ header: 'No', key: 'no', width: 6, type: 'int', align: 'center' }, { header: 'Nama Perusahaan', key: 'company', width: 36 }, { header: 'Jumlah Nama Perwakilan', key: 'nama', width: 14, type: 'int', align: 'center' }, { header: 'Perwakilan Hadir', key: 'hadir', width: 12, type: 'int', align: 'center' },
-      { header: 'Perwakilan Tidak Hadir', key: 'absen', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' }, { header: 'Status Kehadiran Tenant', key: 'att', width: 18, align: 'center' }],
-    rows: T.map((t, i) => { const k = counts(t); return { no: i + 1, company: t.company_name, nama: k.nama, hadir: k.hadir, absen: k.absen, adj: k.adj, akhir: k.akhir, att: att(t) ? 'Hadir' : 'Belum hadir' } }) }
+      { header: 'Perwakilan Tidak Hadir', key: 'absen', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Penyesuaian', key: 'adj', width: 14, type: 'int', align: 'center' }, { header: 'Jumlah Akhir Tercatat', key: 'akhir', width: 14, type: 'int', align: 'center' }, { header: 'Status Kehadiran Tenant', key: 'att', width: 18, align: 'center' }, { header: 'Souvenir', key: 'sv', width: 11, type: 'int', align: 'center' }],
+    rows: T.map((t, i) => { const k = counts(t); return { no: i + 1, company: t.company_name, nama: k.nama, hadir: k.hadir, absen: k.absen, adj: k.adj, akhir: k.akhir, att: att(t) ? 'Hadir' : 'Belum hadir', sv: souvenirs(t) } }) }
   // riwayat: gabungan riwayat check-in dan riwayat perubahan nama, berurutan menurut waktu
   const tm = new Map(c.tenants.map(t => [t.id, t])), who = (id: string | null) => (id && c.people.get(id)) || ''
   const merged = [

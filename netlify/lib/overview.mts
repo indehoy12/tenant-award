@@ -4,20 +4,21 @@ import type { Firestore } from 'firebase-admin/firestore'
 import { nowIso, deriveToken, hashToken } from './common.mts'
 
 export interface RepDoc { id: string; tenant_id: string; representative_name: string; attendance_status: string; created_at: string; updated_at: string; created_by?: string | null; updated_by?: string | null }
-export interface AttDoc { id: string; tenant_id: string; invitation_id: string | null; representative_count: number; adjusted_representative_count: number; checked_in_at: string; checked_in_by: string | null; checked_in_by_name: string | null; created_at: string; updated_at: string }
+export interface AttDoc { id: string; tenant_id: string; invitation_id: string | null; representative_count: number; adjusted_representative_count: number; checked_in_at: string; checked_in_by: string | null; checked_in_by_name: string | null; souvenir_count?: number; created_at: string; updated_at: string }
 interface TenantLite { company_name: string; contact_name?: string | null }
 
 /** Hash token QR aktif sebuah undangan. Disimpan di `overview` agar browser staf bisa mencocokkan hasil scan TANPA memanggil server.
  *  Aman dibaca staf: SHA-256 dari token 256-bit tidak bisa dibalik menjadi token (QR tidak bisa dipalsukan dari hash ini). */
 export const scanHash = (invitationId: string, tokenVersion: number) => hashToken(deriveToken(invitationId, tokenVersion))
 
-export function overviewDoc(tenantId: string, t: TenantLite, invCode: string | null, att: Pick<AttDoc, 'representative_count' | 'adjusted_representative_count' | 'checked_in_at' | 'checked_in_by_name'> | null, reps: { attendance_status: string }[], tokenHash: string | null = null) {
+export function overviewDoc(tenantId: string, t: TenantLite, invCode: string | null, att: Pick<AttDoc, 'representative_count' | 'adjusted_representative_count' | 'checked_in_at' | 'checked_in_by_name' | 'souvenir_count'> | null, reps: { attendance_status: string }[], tokenHash: string | null = null) {
   return {
     tenant_id: tenantId, company_name: t.company_name, contact_name: t.contact_name ?? null, invitation_code: invCode, token_hash: tokenHash,
     checked_in: !!att, checked_in_at: att?.checked_in_at ?? null, checked_in_by_name: att?.checked_in_by_name ?? null,
     names_count: reps.filter(r => r.attendance_status !== 'digantikan').length, present_count: reps.filter(r => r.attendance_status === 'hadir').length,
     absent_count: reps.filter(r => r.attendance_status === 'tidak_hadir').length, adjusted_count: att?.adjusted_representative_count ?? 0,
     final_count: att ? att.representative_count + att.adjusted_representative_count : 0,
+    souvenir_count: att?.souvenir_count ?? 0,
   }
 }
 

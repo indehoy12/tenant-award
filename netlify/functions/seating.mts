@@ -10,6 +10,9 @@ const txt = (v: unknown, max: number) => { const s = String(v ?? '').trim().slic
 const coord = (v: unknown) => v === null || v === '' || v === undefined ? null : Math.min(100, Math.max(0, Math.round(Number(v) * 10) / 10)) || 0
 type Doc = FirebaseFirestore.DocumentData
 type SnapDoc = FirebaseFirestore.QueryDocumentSnapshot
+/** Cadangan dihitung kosong. Pilih slot yang benar-benar kosong dulu; bila habis, slot cadangan ditimpa oleh tamu (0 = meja penuh orang). */
+const people = <T extends { data(): Doc }>(docs: T[]) => docs.filter(d => d.data().kind !== 'reserved')
+const guestSlot = (docs: SnapDoc[], cap: number) => firstFree(slotsOf(docs), cap) || firstFree(slotsOf(people(docs)), cap)
 interface Move { from: FirebaseFirestore.DocumentReference; id: string; data: Doc }
 
 /** Slot internal terkecil yang masih kosong (0 = meja penuh). Nomor slot tidak pernah tampil ke pengguna. */
@@ -18,14 +21,15 @@ const slotsOf = (docs: SnapDoc[]) => new Set(docs.map(d => d.data().seat_no as n
 
 /** Kapasitas dikecilkan: orang yang slot internalnya melewati kapasitas digeser ke slot kosong yang lebih rendah.
  *  Galat hanya bila jumlah orang di meja lebih banyak dari kapasitas baru. */
-function relocate(docs: SnapDoc[], capacity: number, table: number, ts: string): { moves: Move[]; error?: string } {
-  if (docs.length > capacity) return { moves: [], error: `Meja ${table} berisi ${docs.length} orang; kapasitas tidak boleh di bawah itu. Pindahkan dulu.` }
+function relocate(all: SnapDoc[], capacity: number, table: number, ts: string): { moves: Move[]; drop: FirebaseFirestore.DocumentReference[]; error?: string } {
+  const docs = people(all), drop = all.filter(d => d.data().kind === 'reserved' && (d.data().seat_no as number) > capacity).map(d => d.ref)
+  if (docs.length > capacity) return { moves: [], drop: [], error: `Meja ${table} berisi ${docs.length} orang; kapasitas tidak boleh di bawah itu. Pindahkan dulu.` }
   const taken = slotsOf(docs), moves: Move[] = []
   for (const d of docs.filter(x => (x.data().seat_no as number) > capacity).sort((a, z) => a.data().seat_no - z.data().seat_no)) {
     const sn = firstFree(taken, capacity); taken.add(sn)
     const id = sid(table, sn); moves.push({ from: d.ref, id, data: { ...d.data(), id, seat_no: sn, updated_at: ts } })
   }
-  return { moves }
+  return { moves, drop }
 }
 
 export default (req: Request) => guard(async () => {
@@ -64,7 +68,7 @@ async function tableSave(c: Caller, b: Record<string, unknown>) {
     if (!create) {   // kapasitas tidak boleh lebih kecil dari jumlah orang di meja ini
       const r = relocate((await tx.get(db.collection('seating_assignments').where('table_no', '==', number))).docs, capacity, number, ts)
       if (r.error) throw new HttpError(r.error, 409)
-      moves = r.moves
+      moves = r.moves; r.drop.forEach(ref => tx.delete(ref))
     }
     moves.forEach(m => { tx.delete(m.from); tx.set(db.collection('seating_assignments').doc(m.id), m.data) })
     tx.set(ref, create ? { id: ref.id, ...row, created_at: ts, updated_at: ts } : { ...row, updated_at: ts }, { merge: true })
@@ -75,8 +79,9 @@ async function tableSave(c: Caller, b: Record<string, unknown>) {
 
 async function tableDelete(c: Caller, b: Record<string, unknown>) {
   const n = num(b.number, 1, 200, 'Nomor meja'), db = c.db
-  const used = await db.collection('seating_assignments').where('table_no', '==', n).limit(1).get()
-  if (!used.empty) return json({ error: 'Meja masih memiliki tamu. Kosongkan atau pindahkan dulu.' }, 409)
+  const used = await db.collection('seating_assignments').where('table_no', '==', n).get()
+  if (people(used.docs).length) return json({ error: 'Meja masih memiliki tamu. Kosongkan atau pindahkan dulu.' }, 409)
+  await Promise.all(used.docs.map(d => d.ref.delete()))
   await db.collection('seating_tables').doc(tid(n)).delete()
   await log(c, 'meja_hapus', { table_no: n }); await audit(c, 'delete', 'seating', `Meja ${n} dihapus`)
   return json({ ok: true })
@@ -99,7 +104,7 @@ async function assign(c: Caller, b: Record<string, unknown>) {
     const tRef = db.collection('seating_tables').doc(tid(tn))
     const [t, used] = await Promise.all([tx.get(tRef), tx.get(db.collection('seating_assignments').where('table_no', '==', tn))])
     if (!t.exists) throw new HttpError('Meja tidak ditemukan.', 404)
-    const cap = t.data()!.capacity as number, sn = firstFree(slotsOf(used.docs), cap)
+    const cap = t.data()!.capacity as number, sn = reserved ? firstFree(slotsOf(used.docs), cap) : guestSlot(used.docs, cap)
     if (!sn) throw new HttpError(`Meja ${tn} sudah penuh (${cap} orang). Muat ulang halaman untuk data terbaru.`, 409)
     const sRef = db.collection('seating_assignments').doc(sid(tn, sn)); slot = sRef.id
     let doc: Doc
@@ -142,7 +147,7 @@ async function move(c: Caller, b: Record<string, unknown>) {
     if (!f.exists) throw new HttpError('Penempatan asal sudah kosong. Muat ulang halaman.', 409)
     const fd = f.data()!; if (fd.table_no === tn) return
     if (!tb.exists) throw new HttpError('Meja tujuan tidak ditemukan.', 404)
-    const cap = tb.data()!.capacity as number, sn = firstFree(slotsOf(used.docs), cap)
+    const cap = tb.data()!.capacity as number, sn = fd.kind === 'reserved' ? firstFree(slotsOf(used.docs), cap) : guestSlot(used.docs, cap)
     if (!sn) throw new HttpError(`Meja ${tn} sudah penuh (${cap} orang).`, 409)
     const tRef = db.collection('seating_assignments').doc(sid(tn, sn)); to = tRef.id
     tx.set(tRef, { ...fd, id: tRef.id, table_no: tn, seat_no: sn, updated_at: ts }); tx.delete(fRef); moved = true
@@ -156,8 +161,8 @@ async function auto(c: Caller, b: Record<string, unknown>) {
   const keep = num(b.keep ?? 0, 0, 10, 'Tempat cadangan'), db = c.db, ts = nowIso()
   const res = await db.runTransaction(async tx => {
     const [tb, as, tn, rp] = await Promise.all([tx.get(db.collection('seating_tables')), tx.get(db.collection('seating_assignments')), tx.get(db.collection('tenants').where('deleted_at', '==', null)), tx.get(db.collection('representatives'))])
-    const tables = tb.docs.map(d => d.data()).sort((a, z) => a.number - z.number), taken = new Set(as.docs.map(d => d.id))
-    const free = tables.map(t => ({ no: t.number as number, seats: Array.from({ length: Math.max(0, (t.capacity as number) - keep) }, (_, i) => i + 1).filter(s => !taken.has(sid(t.number, s))) }))
+    const tables = tb.docs.map(d => d.data()).sort((a, z) => a.number - z.number), taken = new Set(people(as.docs).map(d => d.id)), held = new Set(as.docs.filter(d => d.data().kind === 'reserved').map(d => d.id))
+    const free = tables.map(t => ({ no: t.number as number, seats: Array.from({ length: Math.max(0, (t.capacity as number) - keep) }, (_, i) => i + 1).filter(s => !taken.has(sid(t.number, s))).sort((a, z) => Number(held.has(sid(t.number, a))) - Number(held.has(sid(t.number, z)))) }))
     const seatedReps = new Set(as.docs.map(d => d.data().representative_id).filter(Boolean)), have = new Map<string, number>()
     as.docs.forEach(d => { const x = d.data(); if (x.tenant_id) have.set(x.tenant_id, (have.get(x.tenant_id) || 0) + 1) })
     const repsBy = new Map<string, Doc[]>(); rp.docs.forEach(d => { const r = d.data(); if (r.attendance_status !== 'digantikan') repsBy.set(r.tenant_id, [...(repsBy.get(r.tenant_id) || []), r]) })
@@ -209,6 +214,7 @@ export async function tableImport(c: Caller, b: Record<string, unknown>) {
       if (exists) {
         const r = relocate(by.get(t.number) || [], t.capacity, t.number, ts)
         if (r.error) { rejected.push({ number: t.number, reason: r.error }); return }
+        r.drop.forEach(ref => tx.delete(ref))
         r.moves.forEach(m => { tx.delete(m.from); tx.set(db.collection('seating_assignments').doc(m.id), m.data) })
       }
       tx.set(refs[i], exists ? { ...t, updated_at: ts } : { id: refs[i].id, ...t, created_at: ts, updated_at: ts }, { merge: true })
